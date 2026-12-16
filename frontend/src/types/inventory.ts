@@ -57,3 +57,26 @@ export type User = {
   last_name: string
   is_admin: boolean
 }
+
+// GET /api/admin/users
+export type AdminUser = {
+  id: number
+  username: string
+  first_name: string
+  last_name: string
+  email: string
+  is_admin: boolean
+  active: boolean
+}
+
+// GET /api/admin/audit
+export type AuditEntry = {
+  id: number
+  occurred_at: string
+  actor: string
+  action: string
+  entity_type: string
+  entity_id: number | null
+  reason: string | null
+  details: Record<string, unknown> | null
+}

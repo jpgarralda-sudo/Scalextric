@@ -119,3 +119,16 @@ def test_audit_is_newest_first_and_filters_by_actor(admin, source):
 
     assert rows[0]["actor"] == "SIM-OP01" and rows[0]["action"] == "auth.login"
     assert {r["actor"] for r in admin.get("/api/admin/audit", params={"actor": "admin"}).json()} == {"admin"}
+
+
+def test_update_logs_only_the_fields_that_changed(admin, source):
+    admin.patch("/api/admin/users/2", json={"first_name": "Prueba", "last_name": "Otra", "active": True})
+
+    assert source.audit[-1]["details"] == {"last_name": "Otra"}
+
+
+def test_update_without_changes_logs_nothing(admin, source):
+    before = len(source.audit)
+    admin.patch("/api/admin/users/2", json={"first_name": "Prueba"})
+
+    assert len(source.audit) == before

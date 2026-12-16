@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { Layout } from './components/Layout'
 import { useSession } from './data/session'
+import { AdminPage } from './pages/AdminPage'
 import { InventoryPage } from './pages/InventoryPage'
 import { LoginPage } from './pages/LoginPage'
 import { MapPage } from './pages/MapPage'
@@ -29,6 +30,7 @@ export default function App() {
         <Route index element={<Navigate to="/inventory" replace />} />
         <Route path="inventory" element={<InventoryPage />} />
         <Route path="map" element={<MapPage />} />
+        <Route path="admin" element={<AdminPage />} />
         <Route path="*" element={<Navigate to="/inventory" replace />} />
       </Route>
     </Routes>

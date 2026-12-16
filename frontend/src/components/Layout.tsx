@@ -26,6 +26,12 @@ export function Layout() {
               <Icon name="map" />
               Mapa
             </NavLink>
+            {user?.is_admin && (
+              <NavLink to="/admin">
+                <Icon name="people" />
+                Administración
+              </NavLink>
+            )}
           </nav>
           <div className="session">
             <span>

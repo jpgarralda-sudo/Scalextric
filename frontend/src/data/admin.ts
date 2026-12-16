@@ -1,0 +1,36 @@
+// Admin area calls (/api/admin). They throw an Error whose message is ready to show
+import type { AdminUser, AuditEntry } from '../types/inventory'
+import { apiFetch, errorMessage, OFFLINE } from './api'
+
+export type UserFields = Omit<AdminUser, 'id' | 'username'>
+
+async function call<T>(url: string, init?: RequestInit): Promise<T> {
+  let response: Response
+  try {
+    response = await apiFetch(url, init)
+  } catch {
+    throw new Error(OFFLINE)
+  }
+  if (!response.ok) throw new Error(await errorMessage(response))
+  return response.status === 204 ? (undefined as T) : response.json()
+}
+
+const send = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
+
+export const listUsers = () => call<AdminUser[]>('/api/admin/users')
+
+export const createUser = (user: UserFields & { username: string; password: string }) =>
+  call<AdminUser>('/api/admin/users', send('POST', user))
+
+export const updateUser = (id: number, changes: Partial<UserFields>) =>
+  call<AdminUser>(`/api/admin/users/${id}`, send('PATCH', changes))
+
+export const setPassword = (id: number, password: string) =>
+  call<void>(`/api/admin/users/${id}/password`, send('PUT', { password }))
+
+export const listAudit = (actor: string) =>
+  call<AuditEntry[]>('/api/admin/audit' + (actor ? `?actor=${encodeURIComponent(actor)}` : ''))

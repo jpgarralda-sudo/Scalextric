@@ -29,6 +29,11 @@ USER_FIELDS = ("id", "username", "first_name", "last_name", "is_admin")
 ADMIN_USER_FIELDS = ("id", "username", "first_name", "last_name", "email", "is_admin", "active")
 
 
+def _changed(current: dict, changes: dict) -> dict:
+    """Only the fields whose value is really different: those are what audit_log keeps."""
+    return {k: v for k, v in changes.items() if current[k] != v}
+
+
 class Conflict(Exception):
     """A unique value is already taken; `code` is the API error code."""
 
@@ -116,10 +121,12 @@ class CsvSource:
         user = self._user_by_id(user_id)
         if user is None:
             return None
+        changes = _changed(user, changes)
         if "email" in changes:
             self._check_email(changes["email"], user_id)
-        user.update(changes)
-        self.log(actor, "user.updated", "user", user_id, details=changes or None)
+        if changes:
+            user.update(changes)
+            self.log(actor, "user.updated", "user", user_id, details=changes)
         return {k: user[k] for k in ADMIN_USER_FIELDS}
 
     def set_password(self, user_id: int, password_hash: str, actor: str) -> bool:
@@ -292,18 +299,20 @@ class DbSource:
             raise Conflict(_taken(error)) from error
 
     def update_user(self, user_id: int, changes: dict, actor: str) -> dict | None:
-        # Column names come from the API model (a fixed set), quoted as identifiers anyway
-        assignments = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(k)) for k in changes)
         try:
             with self._connect() as conn:
-                if changes:
-                    conn.execute(sql.SQL("UPDATE users SET {} WHERE id = %s").format(assignments),
-                                 [*changes.values(), user_id])
-                user = conn.execute(_USER_SELECT + " WHERE id = %s", (user_id,)).fetchone()
+                user = conn.execute(_USER_SELECT + " WHERE id = %s FOR UPDATE", (user_id,)).fetchone()
                 if user is None:
                     return None
-                self._log(conn, actor, "user.updated", "user", user_id, details=changes or None)
-                return user
+                changes = _changed(user, changes)
+                if not changes:
+                    return user
+                # Column names come from the API model (a fixed set), quoted as identifiers anyway
+                assignments = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(k)) for k in changes)
+                conn.execute(sql.SQL("UPDATE users SET {} WHERE id = %s").format(assignments),
+                             [*changes.values(), user_id])
+                self._log(conn, actor, "user.updated", "user", user_id, details=changes)
+                return {**user, **changes}
         except psycopg.errors.UniqueViolation as error:
             raise Conflict(_taken(error)) from error
 
