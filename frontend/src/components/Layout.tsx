@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router'
 import { logout, useSession } from '../data/session'
 import { ContourLines } from './ContourLines'
@@ -7,6 +8,7 @@ import { SimulationBanner } from './SimulationBanner'
 export function Layout() {
   const { pathname } = useLocation()
   const { user } = useSession()
+  const [logoutError, setLogoutError] = useState<string | null>(null)
 
   return (
     <>
@@ -29,9 +31,10 @@ export function Layout() {
             <span>
               {user?.first_name} {user?.last_name} ({user?.username})
             </span>
-            <button type="button" onClick={logout}>
+            <button type="button" onClick={async () => setLogoutError(await logout())}>
               Cerrar sesión
             </button>
+            {logoutError && <span role="alert">{logoutError}</span>}
           </div>
         </div>
       </header>

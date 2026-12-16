@@ -22,8 +22,20 @@ def hash_password(password: str) -> str:
 _DUMMY = hash_password(secrets.token_urlsafe(16))
 
 
+def _parse(stored: str) -> tuple[int, int, int, bytes, bytes]:
+    kind, n, r, p, salt, digest = stored.split("$")
+    if kind != "scrypt":
+        raise ValueError(kind)
+    return int(n), int(r), int(p), base64.b64decode(salt), base64.b64decode(digest)
+
+
 def verify_password(password: str, stored: str | None) -> bool:
-    _, n, r, p, salt, digest = (stored or _DUMMY).split("$")
-    ok = hmac.compare_digest(_scrypt(password, base64.b64decode(salt), int(n), int(r), int(p)),
-                             base64.b64decode(digest))
-    return ok and stored is not None
+    try:
+        n, r, p, salt, digest = _parse(stored or "")
+        real = stored is not None
+    except ValueError:
+        # Missing user or a hash in another format: same work, same answer as a wrong password
+        n, r, p, salt, digest = _parse(_DUMMY)
+        real = False
+    ok = hmac.compare_digest(_scrypt(password, salt, n, r, p), digest)
+    return ok and real

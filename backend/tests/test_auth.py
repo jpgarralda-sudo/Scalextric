@@ -113,3 +113,23 @@ def test_deactivated_user_loses_access(client, source):
 
 def test_health_is_public(client):
     assert client.get("/health").status_code == 200
+
+
+def test_huge_password_is_rejected_before_hashing(client):
+    response = login(client, password="x" * 10_000)
+
+    assert response.status_code == 422
+
+
+def test_malformed_stored_hash_answers_like_a_wrong_password(client, source):
+    source.find_user("SIM-OP01")["password_hash"] = "not-a-hash"
+
+    assert login(client).json()["detail"]["code"] == "invalid_credentials"
+
+
+def test_login_again_revokes_the_previous_session(client):
+    login(client)
+    old = client.cookies.get("session")
+    login(client)
+
+    assert TestClient(app, cookies={"session": old}).get("/api/auth/me").status_code == 401

@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react'
 import type { User } from '../types/inventory'
 import { errorMessage, OFFLINE, setUnauthorizedHandler } from './api'
 import { loadReference } from './reference'
-import { loadVehicles } from './vehicles'
+import { loadVehicles, resetVehicles } from './vehicles'
 
 type Session = { user: User | null; checked: boolean }
 
@@ -13,6 +13,11 @@ const listeners = new Set<() => void>()
 function set(next: Session) {
   state = next
   listeners.forEach((listener) => listener())
+}
+
+function end() {
+  resetVehicles()
+  set({ user: null, checked: true })
 }
 
 function start(user: User) {
@@ -28,12 +33,13 @@ async function checkSession() {
   } catch {
     // Offline: the login screen shows the error when the person tries to sign in
   }
-  set({ user: null, checked: true })
+  // A login that finished meanwhile wins over this older answer
+  if (!state.user) set({ user: null, checked: true })
 }
 
 checkSession()
 setUnauthorizedHandler(() => {
-  if (state.user) set({ user: null, checked: true })
+  if (state.user) end()
 })
 
 // Returns the error to show, or null when the person is in
@@ -52,9 +58,16 @@ export async function login(username: string, password: string): Promise<string 
   }
 }
 
-export async function logout() {
-  await fetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined)
-  set({ user: null, checked: true })
+// Returns the error to show; on failure the person stays in, so they know the session is still open
+export async function logout(): Promise<string | null> {
+  try {
+    const response = await fetch('/api/auth/logout', { method: 'POST' })
+    if (!response.ok) return `No se ha podido cerrar la sesión. ${await errorMessage(response)}`
+  } catch {
+    return `No se ha podido cerrar la sesión. ${OFFLINE}`
+  }
+  end()
+  return null
 }
 
 function subscribe(listener: () => void) {

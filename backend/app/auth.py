@@ -7,9 +7,10 @@ so logging out or deactivating a user cuts access at once.
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.data_source import get_source
 from app.passwords import verify_password
@@ -23,8 +24,9 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 class Credentials(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    username: str
-    password: str
+    # Bounded so a huge body cannot make scrypt work for nothing
+    username: Annotated[str, StringConstraints(max_length=256)]
+    password: Annotated[str, StringConstraints(max_length=256)]
 
 
 class User(BaseModel):
@@ -56,6 +58,9 @@ def login(credentials: Credentials, request: Request, response: Response, source
     if not (valid and user["active"]):
         raise HTTPException(401, detail={"code": "invalid_credentials",
                                          "message": "Usuario o contraseña incorrectos."})
+    old = request.cookies.get(COOKIE)
+    if old:  # a new login replaces the session this browser already had
+        source.delete_session(hash_token(old))
     token = secrets.token_urlsafe(32)
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=SESSION_SECONDS)
     source.create_session(user["id"], hash_token(token), expires_at)

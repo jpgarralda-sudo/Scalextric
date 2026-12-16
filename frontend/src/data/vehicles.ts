@@ -25,6 +25,15 @@ function emit() {
   listeners.forEach((listener) => listener())
 }
 
+// Called by session.ts when the session ends, so the next person starts clean
+export function resetVehicles() {
+  vehicles = []
+  assignments = []
+  pending = new Set()
+  error = null
+  emit()
+}
+
 // Called by session.ts once someone is logged in
 export async function loadVehicles() {
   error = null

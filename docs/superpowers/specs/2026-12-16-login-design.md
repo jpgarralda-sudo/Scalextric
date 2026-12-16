@@ -149,3 +149,11 @@ dan de alta usuarios en memoria. En uso real, iniciar sesión requiere `DATA_SOU
 ## Lo que queda a criterio de quien lo construya
 
 Nombres internos, estilos de la pantalla (siguiendo los de la web), estructura de los tests.
+
+## Riesgos anotados tras la revisión
+
+- Al desplegar detrás de un proxy HTTPS (Render, Railway), uvicorn ve `http` y la cookie saldría sin
+  `Secure`. Antes de publicar: arrancar con `--proxy-headers --forwarded-allow-ips` adecuados o
+  forzar `Secure` por configuración.
+- `docs/api-contract.md` debe documentar `/api/auth/*`, el 401 `not_authenticated` y que el PATCH de
+  vehículos ya no lleva `actor`.
