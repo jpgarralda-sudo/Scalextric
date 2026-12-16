@@ -1,5 +1,5 @@
 // Admin area calls (/api/admin). They throw an Error whose message is ready to show
-import type { AdminBase, AdminPerson, AdminUser, AdminVehicle, AuditEntry } from '../types/inventory'
+import type { AdminBase, AdminEquipment, AdminPerson, AdminUser, AdminVehicle, AuditEntry } from '../types/inventory'
 import { apiFetch, errorMessage, OFFLINE } from './api'
 
 export type UserFields = Omit<AdminUser, 'id' | 'username'>
@@ -51,3 +51,8 @@ export const listAdminPersonnel = () => call<AdminPerson[]>('/api/admin/personne
 export const createPersonnel = (values: Values) => call<AdminPerson>('/api/admin/personnel', send('POST', values))
 export const updatePersonnel = (id: number, values: Values) =>
   call<AdminPerson>(`/api/admin/personnel/${id}`, send('PATCH', values))
+
+export const listAdminEquipment = () => call<AdminEquipment[]>('/api/admin/equipment')
+export const createEquipment = (values: Values) => call<AdminEquipment>('/api/admin/equipment', send('POST', values))
+export const updateEquipment = (id: number, values: Values) =>
+  call<AdminEquipment>(`/api/admin/equipment/${id}`, send('PATCH', values))

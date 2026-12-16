@@ -107,3 +107,16 @@ export type AdminPerson = {
   status: ResourceStatus
   retired_at: string | null
 }
+
+// GET /api/admin/equipment (includes retired ones)
+export type AdminEquipment = {
+  id: number
+  type: string
+  total_quantity: number
+  available_quantity: number
+  min_recommended: number
+  below_minimum: boolean
+  location: string
+  check_due_date: string | null // YYYY-MM-DD
+  retired_at: string | null
+}

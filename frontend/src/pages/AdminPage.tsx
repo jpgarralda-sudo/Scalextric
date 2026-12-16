@@ -3,16 +3,19 @@ import { Navigate } from 'react-router'
 import { ResourceAdmin, type Column } from '../components/ResourceAdmin'
 import {
   createBase,
+  createEquipment,
   createPersonnel,
   createUser,
   createVehicle,
   listAdminBases,
+  listAdminEquipment,
   listAdminPersonnel,
   listAdminVehicles,
   listAudit,
   listUsers,
   setPassword,
   updateBase,
+  updateEquipment,
   updatePersonnel,
   updateUser,
   updateVehicle,
@@ -20,7 +23,7 @@ import {
 import { loadReference, useReference } from '../data/reference'
 import { useSession } from '../data/session'
 import { loadVehicles, useVehicles } from '../data/vehicles'
-import { STATUS_LABELS, type AdminBase, type AdminPerson, type AdminUser, type AdminVehicle, type AuditEntry } from '../types/inventory'
+import { STATUS_LABELS, type AdminBase, type AdminEquipment, type AdminPerson, type AdminUser, type AdminVehicle, type AuditEntry } from '../types/inventory'
 
 const ACTIONS: Record<string, string> = {
   'vehicle.status_changed': 'Cambio de estado de vehículo',
@@ -43,8 +46,12 @@ const ACTIONS: Record<string, string> = {
   'personnel.updated': 'Edición de personal',
   'personnel.retired': 'Personal retirado',
   'personnel.restored': 'Personal recuperado',
+  'equipment.created': 'Alta de material',
+  'equipment.updated': 'Edición de material',
+  'equipment.retired': 'Material retirado',
+  'equipment.restored': 'Material recuperado',
 }
-const ENTITIES: Record<string, string> = { vehicle: 'Vehículo', user: 'Usuario', base: 'Base', personnel: 'Personal' }
+const ENTITIES: Record<string, string> = { vehicle: 'Vehículo', user: 'Usuario', base: 'Base', personnel: 'Personal', equipment: 'Material' }
 const DETAIL_KEYS: Record<string, string> = { from: 'de', to: 'a', municipality_code: 'municipio' }
 
 const BASE_COLUMNS: Column<AdminBase>[] = [
@@ -59,6 +66,23 @@ const VEHICLE_COLUMNS: Column<AdminVehicle>[] = [
   { label: 'Dotación', value: (v) => `${v.crew_count} de ${v.min_crew}` },
   { label: 'Agua', value: (v) => `${v.water_capacity_l} L` },
   { label: 'Combustible', value: (v) => `${v.fuel_percent} %` },
+]
+
+const today = () => new Date().toLocaleDateString('sv') // YYYY-MM-DD, local time
+
+const EQUIPMENT_COLUMNS: Column<AdminEquipment>[] = [
+  { label: 'Tipo', value: (e) => e.type },
+  {
+    label: 'Disponibles',
+    value: (e) => `${e.available_quantity} de ${e.total_quantity}${e.below_minimum ? ' (por debajo del mínimo)' : ''}`,
+  },
+  { label: 'Mínimo', value: (e) => e.min_recommended },
+  { label: 'Ubicación', value: (e) => e.location },
+  {
+    label: 'Revisión',
+    value: (e) => (e.check_due_date === null ? 'Sin fecha'
+      : `${e.check_due_date}${e.check_due_date < today() ? ' (caducada)' : ''}`),
+  },
 ]
 
 const describeDetails = (details: AuditEntry['details']) =>
@@ -257,6 +281,7 @@ export function AdminPage() {
       <div className="admin-index" role="navigation" aria-label="Apartados de administración">
         <a href="#users-title">Usuarios</a> · <a href="#bases-title">Bases</a> ·{' '}
         <a href="#vehicles-title">Vehículos</a> · <a href="#personnel-title">Personal</a> ·{' '}
+        <a href="#equipment-title">Material</a> ·{' '}
         <a href="#audit-title">Registro</a>
       </div>
 
@@ -388,6 +413,25 @@ export function AdminPage() {
         load={listAdminPersonnel}
         create={createPersonnel}
         update={updatePersonnel}
+        onChanged={refreshAll}
+      />
+
+      <ResourceAdmin<AdminEquipment>
+        id="equipment-title"
+        title="Material"
+        noun="material"
+        name={(e) => e.type}
+        columns={EQUIPMENT_COLUMNS}
+        fields={[
+          { name: 'type', label: 'Tipo (por ejemplo Manguera 25 mm)', type: 'text' },
+          { name: 'total_quantity', label: 'Unidades en total (las que están fuera no se tocan)', type: 'number', min: 0, max: 100000 },
+          { name: 'min_recommended', label: 'Mínimo recomendado disponible', type: 'number', min: 0, max: 100000 },
+          { name: 'location', label: 'Ubicación', type: 'text' },
+          { name: 'check_due_date', label: 'Caducidad o próxima revisión', type: 'date', optional: true },
+        ]}
+        load={listAdminEquipment}
+        create={createEquipment}
+        update={updateEquipment}
         onChanged={refreshAll}
       />
 

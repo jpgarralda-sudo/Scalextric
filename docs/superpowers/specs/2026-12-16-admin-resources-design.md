@@ -48,3 +48,14 @@ vehículo de prueba que quedan retirados al acabar.
 - No se puede retirar una base con personal en uso (409 `base_has_personnel`).
 - El estado de la persona no se edita en administración.
 - Pendiente menor: mover de base un vehículo con dotación deja a su personal en la base antigua.
+
+## Parte 3: material
+
+- Material: tipo, unidades en total, mínimo recomendado, ubicación (texto libre, como en el
+  esquema) y caducidad o próxima revisión (opcional; se admite una fecha pasada).
+- Las unidades disponibles empiezan igual que el total. Cambiar el total mueve los disponibles lo
+  mismo; las unidades que están fuera no se tocan. No puede bajar de ellas ni retirarse mientras
+  haya alguna fuera (409 `equipment_in_use`).
+- `below_minimum` = disponibles por debajo del mínimo. La web marca también la fecha caducada.
+- Fuera de esta parte: las entradas y salidas de los operadores (`POST /api/equipment/{id}/movements`
+  en el contrato).

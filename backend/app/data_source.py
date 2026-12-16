@@ -4,6 +4,7 @@ Both sources expose the same methods. DATA_SOURCE picks one ("csv" by default).
 """
 
 import csv
+import json
 import os
 from collections import Counter
 from datetime import datetime, timezone
@@ -56,6 +57,11 @@ class Conflict(Exception):
     def __init__(self, code: str):
         super().__init__(code)
         self.code = code
+
+
+def _as_json(details: dict | None) -> dict | None:
+    """audit_log details as stored in jsonb: dates become ISO text."""
+    return json.loads(json.dumps(details, default=str)) if details else None
 
 
 def _status_details(old: str, new: str, municipality_code: str | None) -> dict:
@@ -113,6 +119,7 @@ class CsvSource:
             for i, row in enumerate(_read_csv(data_dir / "personnel.csv"), 1)
         }
         self._recount()
+        self._equipment: dict[int, dict] = {}  # no CSV: it starts empty, like the database
 
     def _recount(self) -> None:
         """Crew of each vehicle: assigned people in use (retired ones no longer count)."""
@@ -259,7 +266,7 @@ class CsvSource:
     def log(self, actor: str, action: str, entity_type: str, entity_id: int | None = None,
             reason: str | None = None, details: dict | None = None) -> None:
         self.audit.append({"actor": actor, "action": action, "entity_type": entity_type,
-                           "entity_id": entity_id, "reason": reason, "details": details,
+                           "entity_id": entity_id, "reason": reason, "details": _as_json(details),
                            "occurred_at": datetime.now(timezone.utc)})
 
     def failed_logins_since(self, username: str, since: datetime) -> int:
@@ -297,6 +304,31 @@ class CsvSource:
         self._recount()
         return saved
 
+    @staticmethod
+    def _with_minimum(item: dict) -> dict:
+        return {**item, "below_minimum": item["available_quantity"] < item["min_recommended"]}
+
+    def list_equipment(self) -> list[dict]:
+        return [self._with_minimum(e) for e in self._equipment.values()]
+
+    def create_equipment(self, fields: dict, actor: str) -> dict:
+        item = {"check_due_date": None, **fields, "id": len(self._equipment) + 1,
+                "available_quantity": fields["total_quantity"], "retired_at": None}
+        self._equipment[item["id"]] = item
+        self.log(actor, "equipment.created", "equipment", item["id"])
+        return self._with_minimum(item)
+
+    def update_equipment(self, item_id: int, changes: dict, actor: str) -> dict | None:
+        item = self._equipment.get(item_id)
+        if item is None:
+            return None
+        out = item["total_quantity"] - item["available_quantity"]
+        if changes.get("total_quantity", out) < out or (
+                _plan_update(item, changes)[1] == "retired" and out > 0):
+            raise Conflict("equipment_in_use")
+        item["available_quantity"] = changes.get("total_quantity", item["total_quantity"]) - out
+        return self._with_minimum(self._apply("equipment", item, changes, actor))
+
     def set_vehicle_status(self, vehicle_id: int, status: str, actor: str, reason: str | None = None,
                            municipality_code: str | None = None) -> dict | None:
         vehicle = self._vehicles.get(vehicle_id)
@@ -329,6 +361,10 @@ def _taken(error: psycopg.errors.UniqueViolation) -> str:
 
 
 _PERSONNEL_SELECT = "SELECT id, call_sign, role, shift, base_id, vehicle_id, status, retired_at FROM personnel"
+_EQUIPMENT_SELECT = (
+    "SELECT id, type, total_quantity, available_quantity, min_recommended,"
+    " available_quantity < min_recommended AS below_minimum, location, check_due_date, retired_at FROM equipment"
+)
 _BASE_SELECT = "SELECT id, name, municipality_code, " + _LAT_LON + ", retired_at FROM bases"
 _POINT = "extensions.st_setsrid(extensions.st_makepoint(%(lon)s, %(lat)s), 4326)::extensions.geography"
 
@@ -518,12 +554,41 @@ class DbSource:
         except psycopg.errors.UniqueViolation as error:
             raise Conflict(_taken(error)) from error
 
+    def list_equipment(self) -> list[dict]:
+        with self._connect() as conn:
+            return conn.execute(_EQUIPMENT_SELECT + " ORDER BY id").fetchall()
+
+    def create_equipment(self, fields: dict, actor: str) -> dict:
+        with self._connect() as conn:
+            item_id = conn.execute(
+                "INSERT INTO equipment (type, total_quantity, available_quantity, min_recommended, location,"
+                " check_due_date) VALUES (%(type)s, %(total_quantity)s, %(total_quantity)s, %(min_recommended)s,"
+                " %(location)s, %(check_due_date)s) RETURNING id", {"check_due_date": None, **fields},
+            ).fetchone()["id"]
+            self._log(conn, actor, "equipment.created", "equipment", item_id)
+            return conn.execute(_EQUIPMENT_SELECT + " WHERE id = %s", (item_id,)).fetchone()
+
+    def update_equipment(self, item_id: int, changes: dict, actor: str) -> dict | None:
+        with self._connect() as conn:
+            item = conn.execute(_EQUIPMENT_SELECT + " WHERE id = %s FOR UPDATE", (item_id,)).fetchone()
+            if item is None:
+                return None
+            out = item["total_quantity"] - item["available_quantity"]
+            if changes.get("total_quantity", out) < out or (
+                    _plan_update(item, changes)[1] == "retired" and out > 0):
+                raise Conflict("equipment_in_use")
+            # The units out stay out: available follows the new total
+            available = [] if "total_quantity" not in changes else [
+                sql.SQL("available_quantity = {}").format(sql.Literal(changes["total_quantity"] - out))]
+            self._apply(conn, "equipment", "equipment", item, changes, actor, available)
+            return conn.execute(_EQUIPMENT_SELECT + " WHERE id = %s", (item_id,)).fetchone()
+
     @staticmethod
     def _log(conn, actor, action, entity_type, entity_id=None, reason=None, details=None) -> None:
         conn.execute(
             "INSERT INTO audit_log (actor, action, entity_type, entity_id, reason, details)"
             " VALUES (%s, %s, %s, %s, %s, %s)",
-            (actor, action, entity_type, entity_id, reason, Jsonb(details) if details else None),
+            (actor, action, entity_type, entity_id, reason, Jsonb(_as_json(details)) if details else None),
         )
 
     def log(self, actor: str, action: str, entity_type: str, entity_id: int | None = None,

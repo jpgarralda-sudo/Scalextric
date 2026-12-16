@@ -1,7 +1,7 @@
-"""Admin area for services and resources: bases, vehicles and personnel (equipment and maintenance
-come next). Nothing is deleted: `"retired": true` takes a resource out of use and keeps its history."""
+"""Admin area for services and resources: bases, vehicles, personnel and equipment (maintenance
+comes next). Nothing is deleted: `"retired": true` takes a resource out of use and keeps its history."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -23,6 +23,7 @@ MESSAGES = {
     "vehicle_busy": "El vehículo está en una emergencia: no se puede retirar hasta que vuelva.",
     "base_has_personnel": "La base tiene personal en uso: muévelo o retíralo antes.",
     "vehicle_retired": "Su vehículo está retirado: elige otro vehículo en uso o ninguno.",
+    "equipment_in_use": "Hay unidades fuera: el total no puede bajar de las que faltan, ni retirarse hasta que vuelvan.",
     "base_retired": "Su base está retirada: elige una base en uso para recuperar el vehículo.",
 }
 
@@ -248,3 +249,66 @@ def update_personnel(person_id: int, changes: PersonChanges, source=Depends(get_
     if person is None:
         raise not_found("personnel_not_found", "la persona", person_id)
     return person
+
+
+class AdminEquipment(BaseModel):
+    id: int
+    type: str
+    total_quantity: int
+    available_quantity: int
+    min_recommended: int
+    below_minimum: bool
+    location: str
+    check_due_date: date | None
+    retired_at: datetime | None
+
+
+Quantity = Annotated[int, Field(ge=0, le=100_000)]
+
+
+class NewEquipment(BaseModel):
+    """Available units start at the total; operators move them out and back (not here)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Text
+    total_quantity: Quantity
+    min_recommended: Quantity = 0
+    location: Text  # free text in the schema: a base, a warehouse...
+    check_due_date: date | None = None  # a past date is allowed: it records expired material
+
+
+class EquipmentChanges(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Text | None = None
+    total_quantity: Quantity | None = None
+    min_recommended: Quantity | None = None
+    location: Text | None = None
+    check_due_date: date | None = None  # null clears it
+    retired: bool | None = None
+
+
+@router.get("/equipment", response_model=list[AdminEquipment])
+def list_equipment(source=Depends(get_source)):
+    return source.list_equipment()
+
+
+@router.post("/equipment", response_model=AdminEquipment, status_code=201)
+def create_equipment(new: NewEquipment, source=Depends(get_source), admin=Depends(require_admin)):
+    return source.create_equipment(new.model_dump(), admin["username"])
+
+
+@router.patch("/equipment/{item_id}", response_model=AdminEquipment)
+def update_equipment(item_id: int, changes: EquipmentChanges, source=Depends(get_source),
+                     admin=Depends(require_admin)):
+    values = changes.model_dump(exclude_none=True)
+    if "check_due_date" in changes.model_fields_set:
+        values["check_due_date"] = changes.check_due_date
+    try:
+        item = source.update_equipment(item_id, values, admin["username"])
+    except Conflict as error:
+        raise rejected(error) from error
+    if item is None:
+        raise not_found("equipment_not_found", "el material", item_id)
+    return item

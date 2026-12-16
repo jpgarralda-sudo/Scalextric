@@ -8,7 +8,7 @@ type Retirable = { id: number; retired_at: string | null }
 export type Field = {
   name: string
   label: string
-  type: 'text' | 'number' | 'select'
+  type: 'text' | 'number' | 'date' | 'select'
   optional?: boolean
   min?: number
   max?: number
