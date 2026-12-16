@@ -133,3 +133,47 @@ def test_login_again_revokes_the_previous_session(client):
     login(client)
 
     assert TestClient(app, cookies={"session": old}).get("/api/auth/me").status_code == 401
+
+
+def fail(client, times, username="SIM-OP01"):
+    for _ in range(times):
+        login(client, username=username, password="mala")
+
+
+def test_five_failures_block_even_the_right_password(client, source):
+    fail(client, 5)
+    response = login(client)
+
+    assert response.status_code == 429
+    assert response.json()["detail"] == {
+        "code": "too_many_attempts",
+        "message": "Demasiados intentos fallidos. Espera 15 minutos y vuelve a probar."}
+    assert source.audit[-1]["action"] == "auth.login_blocked"
+
+
+def test_four_failures_still_let_the_right_password_in(client):
+    fail(client, 4)
+
+    assert login(client).status_code == 200
+
+
+def test_failures_older_than_15_minutes_do_not_count(client, source):
+    fail(client, 5)
+    for entry in source.audit:
+        entry["occurred_at"] -= timedelta(minutes=16)
+
+    assert login(client).status_code == 200
+
+
+def test_a_good_login_resets_the_count(client):
+    fail(client, 4)
+    login(client)
+    fail(client, 1)
+
+    assert login(client).status_code == 200
+
+
+def test_unknown_usernames_are_blocked_the_same_way(client):
+    fail(client, 5, username="NADIE")
+
+    assert login(client, username="NADIE").status_code == 429

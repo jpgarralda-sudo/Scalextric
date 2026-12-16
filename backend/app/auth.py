@@ -17,6 +17,8 @@ from app.passwords import verify_password
 
 COOKIE = "session"
 SESSION_SECONDS = 8 * 3600  # one shift
+MAX_FAILED_LOGINS = 5  # per username, within LOCK_WINDOW; then that username waits LOCK_WINDOW
+LOCK_WINDOW = timedelta(minutes=15)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -52,6 +54,12 @@ def current_user(request: Request, source=Depends(get_source)) -> dict:
 
 @router.post("/login", response_model=User)
 def login(credentials: Credentials, request: Request, response: Response, source=Depends(get_source)):
+    # Checked before the password, for existing and unknown usernames alike
+    since = datetime.now(timezone.utc) - LOCK_WINDOW
+    if source.failed_logins_since(credentials.username, since) >= MAX_FAILED_LOGINS:
+        source.log(credentials.username, "auth.login_blocked", "user")  # not a failure: the lock does not grow
+        raise HTTPException(429, detail={"code": "too_many_attempts", "message":
+                                         "Demasiados intentos fallidos. Espera 15 minutos y vuelve a probar."})
     user = source.find_user(credentials.username)
     # Always run scrypt, so a missing user answers as slowly as a wrong password
     valid = verify_password(credentials.password, user["password_hash"] if user else None)

@@ -33,6 +33,7 @@ def test_status_change_is_logged_with_session_user(client, source):
     client.patch("/api/vehicles/1", json={"status": "out_of_service", "reason": "Fallo de la bomba"})
 
     [entry] = source.audit
+    assert entry.pop("occurred_at")
     assert entry == {"actor": TEST_USER, "action": "vehicle.status_changed", "entity_type": "vehicle",
                      "entity_id": 1, "reason": "Fallo de la bomba",
                      "details": {"from": "available", "to": "out_of_service"}}

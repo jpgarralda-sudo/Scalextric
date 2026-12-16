@@ -112,7 +112,13 @@ class CsvSource:
     def log(self, actor: str, action: str, entity_type: str, entity_id: int | None = None,
             reason: str | None = None, details: dict | None = None) -> None:
         self.audit.append({"actor": actor, "action": action, "entity_type": entity_type,
-                           "entity_id": entity_id, "reason": reason, "details": details})
+                           "entity_id": entity_id, "reason": reason, "details": details,
+                           "occurred_at": datetime.now(timezone.utc)})
+
+    def failed_logins_since(self, username: str, since: datetime) -> int:
+        mine = [e for e in self.audit if e["actor"] == username]
+        start = max([since] + [e["occurred_at"] for e in mine if e["action"] == "auth.login"])
+        return sum(e["action"] == "auth.login_failed" and e["occurred_at"] > start for e in mine)
 
     def set_vehicle_status(self, vehicle_id: int, status: str, actor: str, reason: str | None = None,
                            municipality_code: str | None = None) -> dict | None:
@@ -205,6 +211,16 @@ class DbSource:
             reason: str | None = None, details: dict | None = None) -> None:
         with self._connect() as conn:
             self._log(conn, actor, action, entity_type, entity_id, reason, details)
+
+    def failed_logins_since(self, username: str, since: datetime) -> int:
+        """Failed logins after `since` and after this username's last good login."""
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT count(*)::int AS n FROM audit_log"
+                " WHERE actor = %(u)s AND action = 'auth.login_failed' AND occurred_at > greatest("
+                "   %(since)s, (SELECT max(occurred_at) FROM audit_log WHERE actor = %(u)s AND action = 'auth.login'))",
+                {"u": username, "since": since},
+            ).fetchone()["n"]
 
     def set_vehicle_status(self, vehicle_id: int, status: str, actor: str, reason: str | None = None,
                            municipality_code: str | None = None) -> dict | None:
