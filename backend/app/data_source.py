@@ -6,6 +6,7 @@ Both sources expose the same methods. DATA_SOURCE picks one ("csv" by default).
 import csv
 import os
 from collections import Counter
+from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
@@ -13,9 +14,15 @@ import psycopg
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 
+from app.passwords import hash_password
+
 ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = ROOT / ".env"  # ignored by git
 DATA_DIR = ROOT / "data"
+
+
+# What the API may show about a user: never the password hash
+USER_FIELDS = ("id", "username", "first_name", "last_name", "is_admin")
 
 
 def _read_csv(path: Path) -> list[dict]:
@@ -31,6 +38,9 @@ class CsvSource:
 
     def __init__(self, data_dir: Path = DATA_DIR):
         self._data_dir = data_dir
+        # No users file on purpose (no passwords in the repo); tests add them with add_user
+        self._users: dict[str, dict] = {}
+        self._sessions: dict[str, dict] = {}
         self._bases = [
             {"id": i, "name": row["name"], "municipality_code": row["municipality_code"] or None,
              "lat": float(row["lat"]), "lon": float(row["lon"])}
@@ -53,6 +63,31 @@ class CsvSource:
                 "water_capacity_l": int(row["water_capacity_l"]),
                 "fuel_percent": int(row["fuel_percent"]),
             }
+
+    def add_user(self, username: str, password: str, *, is_admin: bool = False, active: bool = True,
+                 first_name: str = "Prueba", last_name: str = "Simulada") -> dict:
+        user = {"id": len(self._users) + 1, "username": username, "password_hash": hash_password(password),
+                "first_name": first_name, "last_name": last_name, "is_admin": is_admin, "active": active}
+        self._users[username] = user
+        return user
+
+    def find_user(self, username: str) -> dict | None:
+        return self._users.get(username)
+
+    def create_session(self, user_id: int, token_hash: str, expires_at: datetime) -> None:
+        now = datetime.now(timezone.utc)
+        self._sessions = {k: v for k, v in self._sessions.items() if v["expires_at"] > now}
+        self._sessions[token_hash] = {"user_id": user_id, "expires_at": expires_at}
+
+    def session_user(self, token_hash: str) -> dict | None:
+        session = self._sessions.get(token_hash)
+        if session is None or session["expires_at"] <= datetime.now(timezone.utc):
+            return None
+        user = next((u for u in self._users.values() if u["id"] == session["user_id"]), None)
+        return {k: user[k] for k in USER_FIELDS} if user and user["active"] else None
+
+    def delete_session(self, token_hash: str) -> None:
+        self._sessions.pop(token_hash, None)
 
     def list_municipalities(self) -> list[dict]:
         return [{"ine_code": row["ine_code"], "name": row["name"], "lat": float(row["lat"]), "lon": float(row["lon"])}
@@ -95,6 +130,31 @@ class DbSource:
         # shortcut: one connection per request, no pool; add psycopg_pool if load grows.
         # prepare_threshold=None keeps it working behind Supabase's poolers.
         return psycopg.connect(self._url, row_factory=dict_row, prepare_threshold=None)
+
+    def find_user(self, username: str) -> dict | None:
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT id, username, password_hash, first_name, last_name, is_admin, active"
+                " FROM users WHERE username = %s", (username,)
+            ).fetchone()
+
+    def create_session(self, user_id: int, token_hash: str, expires_at: datetime) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM sessions WHERE expires_at <= now()")
+            conn.execute("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (%s, %s, %s)",
+                         (token_hash, user_id, expires_at))
+
+    def session_user(self, token_hash: str) -> dict | None:
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT u.id, u.username, u.first_name, u.last_name, u.is_admin"
+                " FROM sessions s JOIN users u ON u.id = s.user_id"
+                " WHERE s.token_hash = %s AND s.expires_at > now() AND u.active", (token_hash,)
+            ).fetchone()
+
+    def delete_session(self, token_hash: str) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM sessions WHERE token_hash = %s", (token_hash,))
 
     def list_municipalities(self) -> list[dict]:
         with self._connect() as conn:

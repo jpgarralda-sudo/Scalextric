@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 
 from app.data_source import CsvSource, get_source
 from app.main import app
+from tests.conftest import logged_in_client
 
 MUNICIPALITIES = "ine_code,name,lat,lon,source\n44050,Calamocha,40.913903,-1.295167,x\n44023,Allueva,40.985184,-1.042391,x\n"
 BASES = "name,municipality_code,lat,lon\nBase A,,40.0,-1.0\nBase B,44050,40.9,-1.3\n"
@@ -15,9 +16,7 @@ def client(tmp_path):
     (tmp_path / "bases.csv").write_text(BASES, encoding="utf-8")
     for name in ("vehicles.csv", "personnel.csv"):
         (tmp_path / name).write_text("call_sign,vehicle\n", encoding="utf-8")
-    source = CsvSource(tmp_path)
-    app.dependency_overrides[get_source] = lambda: source
-    yield TestClient(app)
+    yield logged_in_client(CsvSource(tmp_path))
     app.dependency_overrides.clear()
 
 

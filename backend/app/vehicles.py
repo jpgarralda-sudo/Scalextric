@@ -1,9 +1,9 @@
 """Vehicle inventory routes (T14). assignable/blocked_reason come with T19 and T20."""
 
-from typing import Annotated, Literal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict
 
 from app.data_source import get_source
 
@@ -29,8 +29,7 @@ class StatusChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: Status
-    actor: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-    reason: str | None = None
+    reason: str | None = None  # the author is the session user (auth.current_user)
 
 
 @router.get("", response_model=list[Vehicle])
@@ -40,7 +39,7 @@ def list_vehicles(status: Status | None = None, source=Depends(get_source)):
 
 @router.patch("/{vehicle_id}", response_model=Vehicle)
 def change_status(vehicle_id: int, change: StatusChange, source=Depends(get_source)):
-    # actor and reason are accepted now; writing them to audit_log is T18.
+    # reason is accepted now; writing it to audit_log with the session user is T18.
     vehicle = source.set_vehicle_status(vehicle_id, change.status)
     if vehicle is None:
         raise HTTPException(404, detail={"code": "vehicle_not_found",

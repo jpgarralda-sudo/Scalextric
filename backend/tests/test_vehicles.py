@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from app import data_source
 from app.data_source import CsvSource, get_source
 from app.main import app
+from tests.conftest import logged_in_client
 
 BASES = "name,municipality_code,lat,lon\nBase A,,40.0,-1.0\nBase B,44050,40.9,-1.3\n"
 VEHICLES = (
@@ -24,9 +25,7 @@ def client(tmp_path):
     """API on small fictitious CSV files; no database and no real data needed."""
     for name, text in (("bases.csv", BASES), ("vehicles.csv", VEHICLES), ("personnel.csv", PERSONNEL)):
         (tmp_path / name).write_text(text, encoding="utf-8")
-    source = CsvSource(tmp_path)
-    app.dependency_overrides[get_source] = lambda: source
-    yield TestClient(app)
+    yield logged_in_client(CsvSource(tmp_path))
     app.dependency_overrides.clear()
 
 
@@ -59,7 +58,7 @@ def test_unknown_status_filter_is_422(client):
 
 
 def test_change_status_updates_and_is_kept(client):
-    response = client.patch("/api/vehicles/1", json={"status": "en_route", "actor": "OP-01",
+    response = client.patch("/api/vehicles/1", json={"status": "en_route",
                                                      "reason": "Salida a incendio"})
 
     assert response.status_code == 200
@@ -68,28 +67,28 @@ def test_change_status_updates_and_is_kept(client):
 
 
 def test_reason_is_optional(client):
-    response = client.patch("/api/vehicles/2", json={"status": "available", "actor": "OP-01"})
+    response = client.patch("/api/vehicles/2", json={"status": "available"})
 
     assert response.status_code == 200
 
 
 def test_unknown_vehicle_is_404(client):
-    assert_error(client.patch("/api/vehicles/99", json={"status": "available", "actor": "OP-01"}),
+    assert_error(client.patch("/api/vehicles/99", json={"status": "available"}),
                  404, "vehicle_not_found")
 
 
 @pytest.mark.parametrize("body", [
-    {"status": "broken", "actor": "OP-01"},             # not a schema status
-    {"status": "available"},                            # actor missing
-    {"status": "available", "actor": "   "},            # actor blank
-    {"status": "available", "actor": "OP-01", "x": 1},  # unknown field
+    {"status": "broken"},                       # not a schema status
+    {},                                         # status missing
+    {"status": "available", "actor": "OP-01"},  # the author comes from the session
+    {"status": "available", "x": 1},            # unknown field
 ])
 def test_bad_body_is_422(client, body):
     assert_error(client.patch("/api/vehicles/1", json=body), 422, "invalid_request")
 
 
 def test_non_numeric_id_is_422(client):
-    assert_error(client.patch("/api/vehicles/abc", json={"status": "available", "actor": "OP-01"}),
+    assert_error(client.patch("/api/vehicles/abc", json={"status": "available"}),
                  422, "invalid_request")
 
 

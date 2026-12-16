@@ -1,9 +1,9 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app import reference, vehicles
+from app import auth, reference, vehicles
 
 app = FastAPI(title="Scalextric API (SIMULATION)")
 
@@ -11,8 +11,10 @@ app = FastAPI(title="Scalextric API (SIMULATION)")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
                    allow_methods=["*"], allow_headers=["*"])
 
-app.include_router(reference.router)
-app.include_router(vehicles.router)
+# Every data route needs a valid session; /health and login/logout stay open
+app.include_router(auth.router)
+app.include_router(reference.router, dependencies=[Depends(auth.current_user)])
+app.include_router(vehicles.router, dependencies=[Depends(auth.current_user)])
 
 
 @app.exception_handler(RequestValidationError)

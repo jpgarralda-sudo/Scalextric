@@ -1,0 +1,77 @@
+"""Login, logout and the current_user dependency that guards every data route.
+
+Sessions live in the database: the cookie holds a random token and the table only its SHA-256,
+so logging out or deactivating a user cuts access at once.
+"""
+
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict
+
+from app.data_source import get_source
+from app.passwords import verify_password
+
+COOKIE = "session"
+SESSION_SECONDS = 8 * 3600  # one shift
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+class Credentials(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str
+    password: str
+
+
+class User(BaseModel):
+    id: int
+    username: str
+    first_name: str
+    last_name: str
+    is_admin: bool
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def current_user(request: Request, source=Depends(get_source)) -> dict:
+    token = request.cookies.get(COOKIE)
+    user = source.session_user(hash_token(token)) if token else None
+    if user is None:
+        raise HTTPException(401, detail={"code": "not_authenticated",
+                                         "message": "Inicia sesión para continuar."})
+    return user
+
+
+@router.post("/login", response_model=User)
+def login(credentials: Credentials, request: Request, response: Response, source=Depends(get_source)):
+    user = source.find_user(credentials.username)
+    # Always run scrypt, so a missing user answers as slowly as a wrong password
+    valid = verify_password(credentials.password, user["password_hash"] if user else None)
+    if not (valid and user["active"]):
+        raise HTTPException(401, detail={"code": "invalid_credentials",
+                                         "message": "Usuario o contraseña incorrectos."})
+    token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(timezone.utc) + timedelta(seconds=SESSION_SECONDS)
+    source.create_session(user["id"], hash_token(token), expires_at)
+    response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, path="/", httponly=True,
+                        samesite="strict", secure=request.url.scheme == "https")
+    return user
+
+
+@router.post("/logout", status_code=204)
+def logout(request: Request, response: Response, source=Depends(get_source)):
+    token = request.cookies.get(COOKIE)
+    if token:
+        source.delete_session(hash_token(token))
+    response.delete_cookie(COOKIE, path="/", httponly=True, samesite="strict")
+
+
+@router.get("/me", response_model=User)
+def me(user=Depends(current_user)):
+    return user
