@@ -74,6 +74,7 @@ Backend (PowerShell, desde `backend/`):
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+python load_db.py               # crea el esquema si falta y carga data/ en una base vacía
 pytest                          # tests
 uvicorn app.main:app --reload   # servidor en http://127.0.0.1:8000 (salud: /health)
 ```
