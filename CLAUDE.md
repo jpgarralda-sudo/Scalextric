@@ -68,4 +68,14 @@ Estados de vehículos y personal: disponible, en camino, en intervención, de re
 
 ## Comandos
 
-Todavía no hay código. Cuando existan el backend y el frontend, anota aquí cómo arrancar y probar cada parte.
+Backend (PowerShell, desde `backend/`):
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+pytest                          # tests
+uvicorn app.main:app --reload   # servidor en http://127.0.0.1:8000 (salud: /health)
+```
+
+Frontend: pendiente. Cuando exista, anota aquí cómo arrancarlo y probarlo.
