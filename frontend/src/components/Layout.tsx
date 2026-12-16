@@ -1,10 +1,12 @@
 import { NavLink, Outlet, useLocation } from 'react-router'
+import { logout, useSession } from '../data/session'
 import { ContourLines } from './ContourLines'
 import { Icon } from './Icon'
 import { SimulationBanner } from './SimulationBanner'
 
 export function Layout() {
   const { pathname } = useLocation()
+  const { user } = useSession()
 
   return (
     <>
@@ -23,6 +25,14 @@ export function Layout() {
               Mapa
             </NavLink>
           </nav>
+          <div className="session">
+            <span>
+              {user?.first_name} {user?.last_name} ({user?.username})
+            </span>
+            <button type="button" onClick={logout}>
+              Cerrar sesión
+            </button>
+          </div>
         </div>
       </header>
       {/* The key restarts the entry animation on every page change */}

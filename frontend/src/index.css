@@ -295,3 +295,42 @@ main:has(.fleet) { max-width: 900px; }
 
 .fleet button.send { background: var(--color-primary); color: #fff; }
 .fleet button:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+
+.session { display: flex; align-items: center; gap: 0.75rem; font-size: 0.9rem; }
+.session button {
+  padding: 0.4rem 0.9rem;
+  font: inherit;
+  border: 1px solid #fff;
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+}
+.session button:hover { background: rgb(255 255 255 / 0.14); }
+.session button:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+
+main.login { max-width: 420px; }
+.login form { display: grid; gap: 0.4rem; margin-top: 1rem; }
+.login label { font-weight: 600; margin-top: 0.6rem; }
+.login input {
+  padding: 0.6rem;
+  font: inherit;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: inherit;
+}
+.login input:focus-visible,
+.login button:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+.login button {
+  margin-top: 1rem;
+  padding: 0.65rem;
+  font: inherit;
+  font-weight: 600;
+  border: 0;
+  border-radius: 6px;
+  background: var(--color-primary);
+  color: #fff;
+  cursor: pointer;
+}
+.login button:disabled { opacity: 0.7; cursor: progress; }

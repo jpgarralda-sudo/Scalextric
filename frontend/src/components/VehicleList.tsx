@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useReference } from '../data/reference'
+import { useSession } from '../data/session'
 import {
   isFree,
   sendVehicle,
@@ -30,6 +31,7 @@ function Dispatch({ vehicle }: { vehicle: Vehicle }) {
   const [open, setOpen] = useState(false)
   const [destination, setDestination] = useState('')
   const { municipalities } = useReference()
+  const { user } = useSession()
 
   if (!open) {
     return (
@@ -44,7 +46,7 @@ function Dispatch({ vehicle }: { vehicle: Vehicle }) {
       className="dispatch"
       onSubmit={(event) => {
         event.preventDefault()
-        sendVehicle(vehicle.id, destination)
+        if (user) sendVehicle(vehicle.id, destination, user.username)
         setOpen(false)
         setDestination('')
       }}

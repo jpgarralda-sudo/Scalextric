@@ -2,10 +2,7 @@
 // Assignments (the destination) stay in memory until incidents exist (T30)
 import { useSyncExternalStore } from 'react'
 import type { Assignment, ResourceStatus, Vehicle } from '../types/inventory'
-import { errorMessage, OFFLINE } from './api'
-
-// Fictitious operator, until there is a login
-const ACTOR = 'OP-01'
+import { apiFetch, errorMessage, OFFLINE } from './api'
 
 let assignments: Assignment[] = []
 
@@ -28,9 +25,11 @@ function emit() {
   listeners.forEach((listener) => listener())
 }
 
-async function loadVehicles() {
+// Called by session.ts once someone is logged in
+export async function loadVehicles() {
+  error = null
   try {
-    const response = await fetch('/api/vehicles')
+    const response = await apiFetch('/api/vehicles')
     if (response.ok) vehicles = await response.json()
     else error = await errorMessage(response)
   } catch {
@@ -39,18 +38,16 @@ async function loadVehicles() {
   emit()
 }
 
-loadVehicles()
-
 // The screen changes only after the server has saved the new status
 export async function setVehicleStatus(id: number, status: ResourceStatus): Promise<boolean> {
   if (pending.has(id)) return false
   pending = new Set(pending).add(id)
   emit()
   try {
-    const response = await fetch(`/api/vehicles/${id}`, {
+    const response = await apiFetch(`/api/vehicles/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status, actor: ACTOR }),
+      body: JSON.stringify({ status }),
     })
     if (!response.ok) {
       error = await errorMessage(response)
@@ -81,7 +78,7 @@ export const isFree = (vehicle: Vehicle) =>
   vehicle.status === 'available' && vehicle.crew_count >= vehicle.min_crew
 
 // Only a person triggers this. The API must enforce the same rule (T20)
-export async function sendVehicle(id: number, municipalityCode: string) {
+export async function sendVehicle(id: number, municipalityCode: string, assignedBy: string) {
   const vehicle = vehicles.find((item) => item.id === id)
   if (!vehicle || !isFree(vehicle)) return
   if (!(await setVehicleStatus(id, 'en_route'))) return
@@ -92,7 +89,7 @@ export async function sendVehicle(id: number, municipalityCode: string) {
       id: assignments.length + 1,
       vehicle_id: id,
       municipality_code: municipalityCode,
-      assigned_by: ACTOR,
+      assigned_by: assignedBy,
       assigned_at: new Date().toISOString(),
       released_at: null,
     },

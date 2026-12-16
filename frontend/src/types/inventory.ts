@@ -48,3 +48,12 @@ export type Assignment = {
   assigned_at: string
   released_at: string | null
 }
+
+// GET /api/auth/me
+export type User = {
+  id: number
+  username: string
+  first_name: string
+  last_name: string
+  is_admin: boolean
+}
