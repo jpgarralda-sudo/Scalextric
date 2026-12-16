@@ -13,3 +13,6 @@ dist/
 __pycache__/
 .venv/
 .pytest_cache/
+
+# Geocoder response cache (regenerable)
+data/.cartociudad_cache.json
