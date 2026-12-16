@@ -4,6 +4,8 @@ Input:  nomenclator_comarcas2025.xlsx (IAEST, Nomenclator de Aragon por comarcas
 Coords: CartoCiudad geocoder (IGN), one request at a time, cached on disk.
 A coordinate is kept only if name, municipality (INE code) and entity type match
 exactly one candidate, and the point falls inside its municipality polygon.
+Places ("Paraje") and hermitages come from the IGN NGBE (OGC API Features) and are
+assigned to the municipality whose polygon contains them.
 Stdlib only. Run from any folder:  python data/build_gazetteer.py
 """
 import csv
@@ -22,9 +24,15 @@ DATA = Path(__file__).resolve().parent
 XLSX = DATA / "nomenclator_comarcas2025.xlsx"
 SHEET = "25"  # sheet 25 = Comarca del Jiloca (see the index sheet)
 COMARCA = "25 JILOCA"
-CACHE = DATA / ".cartociudad_cache.json"
+CACHE = DATA / ".cartociudad_cache.json"  # also holds the NGBE pages
 API = "https://www.cartociudad.es/geocoder/api/geocoder"
 NOMENCLATOR_SOURCE = "IAEST Nomenclator 2025, sheet 25 (https://www.aragon.es/iaest)"
+NGBE_API = "https://api-features.ign.es/collections/namedplace/items"
+NGBE_SOURCE = "IGN NGBE, CC BY 4.0 ign.es"
+# The NGBE has no hermitage type: hermitages are "Edificacion" or open constructions.
+HERMITAGE = re.compile(r"(ermita|santuario)\b", re.IGNORECASE)
+FIELDS = ["ine_code", "name", "municipality", "type", "lat", "lon", "source",
+          "retrieved_at", "notes", "aliases", "ngbe_id"]
 # Everything except 'poblacion' and 'municipio' (CartoCiudad README, no_process values).
 NO_PROCESS = ("callejero,carretera,portal,toponimo,ngbe,expendeduria,"
               "punto_recarga_electrica,provincia,comunidad autonoma")
@@ -74,7 +82,10 @@ def load_cache():
 
 
 def get(cache, endpoint, **params):
-    url = f"{API}/{endpoint}?{urllib.parse.urlencode(params)}"
+    return fetch(cache, f"{API}/{endpoint}?{urllib.parse.urlencode(params)}")
+
+
+def fetch(cache, url):
     if url not in cache:
         req = urllib.request.Request(url, headers={"User-Agent": "jiloca-sim-gazetteer"})
         with urllib.request.urlopen(req, timeout=30) as r:
@@ -125,6 +136,40 @@ def geocode(cache, name, muni_name, muni_code, kind):
     return r["lat"], r["lng"], url, hit["retrieved_at"], ""
 
 
+def ngbe_rows(cache, polygons, munis):
+    """Places and hermitages from the NGBE that fall inside one of the municipalities."""
+    pts = [p for rings in polygons.values() for ring in rings for p in ring]
+    bbox = ",".join(f"{v:.3f}" for v in (min(x for x, _ in pts) - .01, min(y for _, y in pts) - .01,
+                                          max(x for x, _ in pts) + .01, max(y for _, y in pts) + .01))
+    url, rows = f"{NGBE_API}?f=json&limit=1000&bbox={bbox}", []
+    while url:
+        _, hit = fetch(cache, url)
+        for f in hit["response"]["features"]:
+            p = f["properties"]
+            kind = ("place" if p["tipo"] == "Paraje"
+                    else "hermitage" if HERMITAGE.match(p["etiqueta"]) else None)
+            if not kind:
+                continue
+            lon, lat = f["geometry"]["coordinates"][:2]
+            inside = [c for c, rings in polygons.items() if point_in_rings(lon, lat, rings)]
+            if not inside:
+                continue  # outside the comarca
+            rows.append({
+                "ine_code": "", "name": p["etiqueta"], "municipality": munis[inside[0]],
+                "type": kind, "lat": f"{lat:.6f}", "lon": f"{lon:.6f}",
+                "source": f"{NGBE_SOURCE} | {NGBE_API}/{f['id']}",
+                "retrieved_at": hit["retrieved_at"],
+                "notes": "" if len(inside) == 1 else
+                         "Also inside " + ", ".join(munis[c] for c in inside[1:]),
+                "aliases": "",  # the NGBE gives no alternative names for these types
+                "ngbe_id": str(f["id"]),
+            })
+        url = next((l["href"] for l in hit["response"]["links"] if l["rel"] == "next"), None)
+        if url and "f=json" not in url:
+            url += "&f=json"
+    return sorted(rows, key=lambda r: (r["municipality"], r["type"], r["name"], r["ngbe_id"]))
+
+
 def main():
     assert point_in_rings(0.5, 0.5, [[(0, 0), (1, 0), (1, 1), (0, 1)]])
     assert not point_in_rings(0.5, 0.5, [[(0, 0), (1, 0), (1, 1), (0, 1)],
@@ -162,6 +207,7 @@ def main():
             "lat": f"{lat:.6f}" if lat is not None else "",
             "lon": f"{lon:.6f}" if lon is not None else "",
             "source": f"{NOMENCLATOR_SOURCE} | {url}", "retrieved_at": date, "notes": note,
+            "aliases": "", "ngbe_id": "",
         })
 
     for code, mname in munis.items():
@@ -174,23 +220,35 @@ def main():
             "notes": "Point of the main town (" + s["ine_code"] + ")" + (f". {s['notes']}" if s["notes"] else ""),
         })
 
-    # Self-checks before writing anything.
-    for table, key in ((gazetteer, "ine_code"), (municipalities, "ine_code")):
-        keys = [t[key] for t in table]
-        assert len(keys) == len(set(keys)), "duplicate ine_code"
-    pairs = [(g["name"], g["municipality"]) for g in gazetteer]
-    assert len(pairs) == len(set(pairs)), "duplicate name+municipality"
-    assert len(municipalities) == 40
+    gazetteer += ngbe_rows(cache, {c: p for c, p in polygons.items() if p}, munis)
+
+    # Self-checks before writing anything. Names repeat (e.g. "La Dehesa" in several
+    # municipalities), so uniqueness is on the official ids, not on name+municipality.
+    codes = [m["ine_code"] for m in municipalities]
+    assert len(codes) == len(set(codes)) == 40, "duplicate municipality"
+    for key in ("ine_code", "ngbe_id"):
+        keys = [g[key] for g in gazetteer if g[key]]
+        assert len(keys) == len(set(keys)), f"duplicate {key}"
+    assert all(bool(g["ine_code"]) != bool(g["ngbe_id"]) for g in gazetteer), "row needs one id"
+    same = [(g["name"], g["type"], g["lat"], g["lon"]) for g in gazetteer]
+    assert len(same) == len(set(same)), "duplicate name+type+point"
+    assert all(g["name"] and g["type"] and g["source"] for g in gazetteer), "missing field"
+    code_of = {m: c for c, m in munis.items()}
+    for g in gazetteer:
+        if g["lat"]:
+            assert point_in_rings(float(g["lon"]), float(g["lat"]), polygons[code_of[g["municipality"]]]), g
 
     for path, table in ((DATA / "gazetteer.csv", gazetteer),
                         (DATA / "municipalities.csv", municipalities)):
         with open(path, "w", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=list(table[0]))
+            w = csv.DictWriter(f, fieldnames=FIELDS if table is gazetteer else list(table[0]))
             w.writeheader()
             w.writerows(table)
 
     missing = [g for g in gazetteer if not g["lat"]]
     print(f"gazetteer.csv: {len(gazetteer)} rows, {len(missing)} without coordinates")
+    print("  by type:", {t: sum(g["type"] == t for g in gazetteer)
+                         for t in ("municipality", "locality", "place", "hermitage")})
     print(f"municipalities.csv: {len(municipalities)} rows")
     for g in missing:
         print(f"  - {g['name']} ({g['municipality']}): {g['notes']}")
