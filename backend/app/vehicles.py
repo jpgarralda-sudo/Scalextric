@@ -1,0 +1,48 @@
+"""Vehicle inventory routes (T14). assignable/blocked_reason come with T19 and T20."""
+
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, StringConstraints
+
+from app.data_source import get_source
+
+# Same values as the CHECK constraint on vehicles.status.
+Status = Literal["available", "en_route", "on_scene", "returning", "out_of_service"]
+
+router = APIRouter(prefix="/api/vehicles", tags=["vehicles"])
+
+
+class Vehicle(BaseModel):
+    id: int
+    call_sign: str
+    type: str
+    status: Status
+    base_id: int | None
+    min_crew: int
+    crew_count: int
+    water_capacity_l: int
+    fuel_percent: int
+
+
+class StatusChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Status
+    actor: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    reason: str | None = None
+
+
+@router.get("", response_model=list[Vehicle])
+def list_vehicles(status: Status | None = None, source=Depends(get_source)):
+    return source.list_vehicles(status)
+
+
+@router.patch("/{vehicle_id}", response_model=Vehicle)
+def change_status(vehicle_id: int, change: StatusChange, source=Depends(get_source)):
+    # actor and reason are accepted now; writing them to audit_log is T18.
+    vehicle = source.set_vehicle_status(vehicle_id, change.status)
+    if vehicle is None:
+        raise HTTPException(404, detail={"code": "vehicle_not_found",
+                                         "message": f"No existe el vehículo {vehicle_id}."})
+    return vehicle
