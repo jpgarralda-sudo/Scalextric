@@ -9,7 +9,7 @@ FILES = {
     "bases.csv": "name,municipality_code,lat,lon\nBase A,,40.0,-1.0\n",
     "vehicles.csv": "call_sign,type,min_crew,water_capacity_l,fuel_percent,base,status\n"
                     "SIM-1,Autobomba urbana,1,0,100,Base A,available\n",
-    "personnel.csv": "call_sign,role,shift,base,vehicle,on_duty_since,status\n",
+    "personnel.csv": "call_sign,role,shift,base,vehicle,on_duty_since,status\nSIM-P1,Bombero,A,Base A,SIM-1,,available\n",
     "municipalities.csv": "ine_code,name,lat,lon\n44050,Calamocha,40.9,-1.3\n",
 }
 

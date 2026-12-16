@@ -132,3 +132,13 @@ def test_update_without_changes_logs_nothing(admin, source):
     admin.patch("/api/admin/users/2", json={"first_name": "Prueba"})
 
     assert len(source.audit) == before
+
+
+def test_user_actions_keep_an_optional_reason(admin, source):
+    admin.post("/api/admin/users", json={**NEW, "reason": "Alta en el turno B"})
+    admin.patch("/api/admin/users/2", json={"active": False, "reason": "Baja temporal"})
+    admin.put("/api/admin/users/2/password", json={"password": "nueva-clave", "reason": "La olvidó"})
+
+    assert [(e["action"], e["reason"]) for e in source.audit[-3:]] == [
+        ("user.created", "Alta en el turno B"), ("user.updated", "Baja temporal"),
+        ("user.password_changed", "La olvidó")]

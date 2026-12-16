@@ -30,6 +30,7 @@ class Vehicle(BaseModel):
 CONFLICTS = {
     "vehicle_retired": "El vehículo está retirado y no se puede usar.",
     "vehicle_blocked": "El vehículo tiene una avería abierta o la ITV caducada: no se puede enviar.",
+    "crew_incomplete": "El vehículo no tiene la dotación mínima: no se puede enviar.",
 }
 
 

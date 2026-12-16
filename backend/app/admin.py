@@ -30,8 +30,12 @@ class AdminUser(BaseModel):
     active: bool
 
 
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None
+
+
 class NewUser(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    reason: Reason = None  # optional: why, kept in audit_log
 
     username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
     first_name: Text
@@ -46,6 +50,7 @@ class UserChanges(BaseModel):
     """The username never changes: audit_log uses it as the author."""
 
     model_config = ConfigDict(extra="forbid")
+    reason: Reason = None  # optional: why, kept in audit_log
 
     first_name: Text | None = None
     last_name: Text | None = None
@@ -56,6 +61,7 @@ class UserChanges(BaseModel):
 
 class PasswordChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    reason: Reason = None  # optional: why, kept in audit_log
 
     password: Password
 
@@ -94,16 +100,16 @@ def list_users(source=Depends(get_source)):
 @router.post("/users", response_model=AdminUser, status_code=201)
 def create_user(new: NewUser, source=Depends(get_source), admin=Depends(require_admin)):
     check_email(new.email)
-    fields = new.model_dump(exclude={"password"})
+    fields = new.model_dump(exclude={"password", "reason"})
     try:
-        return source.create_user(fields, hash_password(new.password), admin["username"])
+        return source.create_user(fields, hash_password(new.password), admin["username"], reason=new.reason)
     except Conflict as error:
         raise conflict(error) from error
 
 
 @router.patch("/users/{user_id}", response_model=AdminUser)
 def update_user(user_id: int, changes: UserChanges, source=Depends(get_source), admin=Depends(require_admin)):
-    values = changes.model_dump(exclude_none=True)
+    values = changes.model_dump(exclude_none=True, exclude={"reason"})
     if "email" in values:
         check_email(values["email"])
     # The platform must never be left without someone who can manage it
@@ -111,7 +117,7 @@ def update_user(user_id: int, changes: UserChanges, source=Depends(get_source), 
         raise HTTPException(409, detail={"code": "cannot_change_self", "message":
                                          "No puedes desactivarte ni quitarte la administración a ti mismo."})
     try:
-        user = source.update_user(user_id, values, admin["username"])
+        user = source.update_user(user_id, values, admin["username"], reason=changes.reason)
     except Conflict as error:
         raise conflict(error) from error
     if user is None:
@@ -122,7 +128,8 @@ def update_user(user_id: int, changes: UserChanges, source=Depends(get_source), 
 @router.put("/users/{user_id}/password", status_code=204)
 def set_password(user_id: int, change: PasswordChange, source=Depends(get_source), admin=Depends(require_admin)):
     # Also closes every session of that user
-    if not source.set_password(user_id, hash_password(change.password), admin["username"]):
+    if not source.set_password(user_id, hash_password(change.password), admin["username"],
+                               reason=change.reason):
         raise not_found(user_id)
 
 

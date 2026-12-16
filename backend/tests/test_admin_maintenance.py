@@ -11,7 +11,8 @@ FILES = {
     "vehicles.csv": "call_sign,type,min_crew,water_capacity_l,fuel_percent,base,status\n"
                     "SIM-1,Autobomba urbana,1,3500,100,Base A,available\n"
                     "SIM-2,Autobomba ligera,1,1500,100,Base A,on_scene\n",
-    "personnel.csv": "call_sign,role,shift,base,vehicle,on_duty_since,status\n",
+    "personnel.csv": "call_sign,role,shift,base,vehicle,on_duty_since,status\n"
+                     "SIM-P1,Bombero,A,Base A,SIM-1,,available\nSIM-P2,Bombero,A,Base A,SIM-2,,on_scene\n",
     "municipalities.csv": "ine_code,name,lat,lon\n",
 }
 YESTERDAY = str(date.today() - timedelta(days=1))

@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from app.admin import Reason
 from app.auth import require_admin
 from app.data_source import Conflict, get_source
 
@@ -39,6 +40,7 @@ class AdminBase(BaseModel):
 
 class NewBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    reason: Reason = None  # optional: why, kept in audit_log
 
     name: Text
     municipality_code: Annotated[str, StringConstraints(min_length=5, max_length=5)] | None = None  # INE code
@@ -48,6 +50,7 @@ class NewBase(BaseModel):
 
 class BaseChanges(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    reason: Reason = None  # optional: why, kept in audit_log
 
     name: Text | None = None
     municipality_code: Annotated[str, StringConstraints(min_length=5, max_length=5)] | None = None  # INE code
@@ -72,6 +75,7 @@ class AdminVehicle(BaseModel):
 
 class NewVehicle(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    reason: Reason = None  # optional: why, kept in audit_log
 
     call_sign: Text
     type: Text
@@ -85,6 +89,7 @@ class VehicleChanges(BaseModel):
     """Status changes go through PATCH /api/vehicles/{id}, as for any operator."""
 
     model_config = ConfigDict(extra="forbid")
+    reason: Reason = None  # optional: why, kept in audit_log
 
     call_sign: Text | None = None
     type: Text | None = None
@@ -122,19 +127,19 @@ def list_bases(source=Depends(get_source)):
 def create_base(new: NewBase, source=Depends(get_source), admin=Depends(require_admin)):
     check_municipality(source, new.municipality_code)
     try:
-        return source.create_base(new.model_dump(), admin["username"])
+        return source.create_base(new.model_dump(exclude={"reason"}), admin["username"], reason=new.reason)
     except Conflict as error:
         raise rejected(error) from error
 
 
 @router.patch("/bases/{base_id}", response_model=AdminBase)
 def update_base(base_id: int, changes: BaseChanges, source=Depends(get_source), admin=Depends(require_admin)):
-    values = changes.model_dump(exclude_none=True)
+    values = changes.model_dump(exclude_none=True, exclude={"reason"})
     if "municipality_code" in changes.model_fields_set:  # an explicit null: outside the Jiloca
         values["municipality_code"] = changes.municipality_code
     check_municipality(source, values.get("municipality_code"))
     try:
-        base = source.update_base(base_id, values, admin["username"])
+        base = source.update_base(base_id, values, admin["username"], reason=changes.reason)
     except Conflict as error:
         raise rejected(error) from error
     if base is None:
@@ -151,7 +156,7 @@ def list_vehicles(source=Depends(get_source)):
 def create_vehicle(new: NewVehicle, source=Depends(get_source), admin=Depends(require_admin)):
     check_base(source, new.base_id)
     try:
-        return source.create_vehicle(new.model_dump(), admin["username"])
+        return source.create_vehicle(new.model_dump(exclude={"reason"}), admin["username"], reason=new.reason)
     except Conflict as error:
         raise rejected(error) from error
 
@@ -159,10 +164,10 @@ def create_vehicle(new: NewVehicle, source=Depends(get_source), admin=Depends(re
 @router.patch("/vehicles/{vehicle_id}", response_model=AdminVehicle)
 def update_vehicle(vehicle_id: int, changes: VehicleChanges, source=Depends(get_source),
                    admin=Depends(require_admin)):
-    values = changes.model_dump(exclude_none=True)
+    values = changes.model_dump(exclude_none=True, exclude={"reason"})
     check_base(source, values.get("base_id"))
     try:
-        vehicle = source.update_vehicle(vehicle_id, values, admin["username"])
+        vehicle = source.update_vehicle(vehicle_id, values, admin["username"], reason=changes.reason)
     except Conflict as error:
         raise rejected(error) from error
     if vehicle is None:
@@ -185,6 +190,7 @@ class NewPerson(BaseModel):
     """Status is not set here: it follows the person's work, not the admin."""
 
     model_config = ConfigDict(extra="forbid")
+    reason: Reason = None  # optional: why, kept in audit_log
 
     call_sign: Text  # fictitious, never a real name
     role: Text
@@ -195,6 +201,7 @@ class NewPerson(BaseModel):
 
 class PersonChanges(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    reason: Reason = None  # optional: why, kept in audit_log
 
     call_sign: Text | None = None
     role: Text | None = None
@@ -227,7 +234,7 @@ def create_personnel(new: NewPerson, source=Depends(get_source), admin=Depends(r
     check_base(source, new.base_id)
     check_assignment(source, new.base_id, new.vehicle_id)
     try:
-        return source.create_personnel(new.model_dump(), admin["username"])
+        return source.create_personnel(new.model_dump(exclude={"reason"}), admin["username"], reason=new.reason)
     except Conflict as error:
         raise rejected(error) from error
 
@@ -235,7 +242,7 @@ def create_personnel(new: NewPerson, source=Depends(get_source), admin=Depends(r
 @router.patch("/personnel/{person_id}", response_model=AdminPerson)
 def update_personnel(person_id: int, changes: PersonChanges, source=Depends(get_source),
                      admin=Depends(require_admin)):
-    values = changes.model_dump(exclude_none=True)
+    values = changes.model_dump(exclude_none=True, exclude={"reason"})
     if "vehicle_id" in changes.model_fields_set:  # an explicit null clears the vehicle
         values["vehicle_id"] = changes.vehicle_id
     current = next((p for p in source.list_personnel() if p["id"] == person_id), None)
@@ -246,7 +253,7 @@ def update_personnel(person_id: int, changes: PersonChanges, source=Depends(get_
         check_assignment(source, values.get("base_id", current["base_id"]),
                          values.get("vehicle_id", current["vehicle_id"]))
     try:
-        person = source.update_personnel(person_id, values, admin["username"])
+        person = source.update_personnel(person_id, values, admin["username"], reason=changes.reason)
     except Conflict as error:
         raise rejected(error) from error
     if person is None:
@@ -273,6 +280,7 @@ class NewEquipment(BaseModel):
     """Available units start at the total; operators move them out and back (not here)."""
 
     model_config = ConfigDict(extra="forbid")
+    reason: Reason = None  # optional: why, kept in audit_log
 
     type: Text
     total_quantity: Quantity
@@ -283,6 +291,7 @@ class NewEquipment(BaseModel):
 
 class EquipmentChanges(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    reason: Reason = None  # optional: why, kept in audit_log
 
     type: Text | None = None
     total_quantity: Quantity | None = None
@@ -299,17 +308,17 @@ def list_equipment(source=Depends(get_source)):
 
 @router.post("/equipment", response_model=AdminEquipment, status_code=201)
 def create_equipment(new: NewEquipment, source=Depends(get_source), admin=Depends(require_admin)):
-    return source.create_equipment(new.model_dump(), admin["username"])
+    return source.create_equipment(new.model_dump(exclude={"reason"}), admin["username"], reason=new.reason)
 
 
 @router.patch("/equipment/{item_id}", response_model=AdminEquipment)
 def update_equipment(item_id: int, changes: EquipmentChanges, source=Depends(get_source),
                      admin=Depends(require_admin)):
-    values = changes.model_dump(exclude_none=True)
+    values = changes.model_dump(exclude_none=True, exclude={"reason"})
     if "check_due_date" in changes.model_fields_set:
         values["check_due_date"] = changes.check_due_date
     try:
-        item = source.update_equipment(item_id, values, admin["username"])
+        item = source.update_equipment(item_id, values, admin["username"], reason=changes.reason)
     except Conflict as error:
         raise rejected(error) from error
     if item is None:
@@ -335,6 +344,7 @@ class NewMaintenance(BaseModel):
     """An open breakdown, or an expired ITV on the latest record that has one, blocks dispatch."""
 
     model_config = ConfigDict(extra="forbid")
+    reason: Reason = None  # optional: why, kept in audit_log
 
     vehicle_id: int
     kind: Literal["preventive", "breakdown"]
@@ -345,6 +355,7 @@ class NewMaintenance(BaseModel):
 
 class MaintenanceChanges(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    reason: Reason = None  # optional: why, kept in audit_log
 
     kind: Literal["preventive", "breakdown"] | None = None
     notes: Notes | None = None
@@ -363,17 +374,17 @@ def create_maintenance(new: NewMaintenance, source=Depends(get_source), admin=De
     if new.vehicle_id not in {v["id"] for v in source.list_vehicles()}:  # in use only
         raise HTTPException(422, detail={"code": "unknown_vehicle",
                                          "message": f"No hay ningún vehículo en uso con id {new.vehicle_id}."})
-    return source.create_maintenance(new.model_dump(), admin["username"])
+    return source.create_maintenance(new.model_dump(exclude={"reason"}), admin["username"], reason=new.reason)
 
 
 @router.patch("/maintenance/{record_id}", response_model=MaintenanceRecord)
 def update_maintenance(record_id: int, changes: MaintenanceChanges, source=Depends(get_source),
                        admin=Depends(require_admin)):
-    values = changes.model_dump(exclude_none=True)
+    values = changes.model_dump(exclude_none=True, exclude={"reason"})
     for field in ("notes", "next_check_date", "itv_expiry_date"):  # an explicit null clears them
         if field in changes.model_fields_set:
             values[field] = getattr(changes, field)
-    record = source.update_maintenance(record_id, values, admin["username"])
+    record = source.update_maintenance(record_id, values, admin["username"], reason=changes.reason)
     if record is None:
         raise not_found("maintenance_not_found", "el parte", record_id)
     return record

@@ -9,7 +9,7 @@ from tests.conftest import logged_in_client
 BASES = "name,municipality_code,lat,lon\nBase A,,40.0,-1.0\nBase B,44050,40.9,-1.3\n"
 VEHICLES = (
     "call_sign,type,min_crew,water_capacity_l,fuel_percent,base,status\n"
-    "SIM-1,Autobomba urbana,4,3500,100,Base A,available\n"
+    "SIM-1,Autobomba urbana,2,3500,100,Base A,available\n"
     "SIM-2,Vehículo de mando,1,0,80,Base B,out_of_service\n"
 )
 PERSONNEL = (
@@ -41,7 +41,7 @@ def test_list_returns_all_vehicles_with_schema_fields(client):
     assert response.status_code == 200
     assert response.json() == [
         {"id": 1, "call_sign": "SIM-1", "type": "Autobomba urbana", "status": "available",
-         "base_id": 1, "min_crew": 4, "crew_count": 2, "water_capacity_l": 3500, "fuel_percent": 100, "blocked_by": []},
+         "base_id": 1, "min_crew": 2, "crew_count": 2, "water_capacity_l": 3500, "fuel_percent": 100, "blocked_by": []},
         {"id": 2, "call_sign": "SIM-2", "type": "Vehículo de mando", "status": "out_of_service",
          "base_id": 2, "min_crew": 1, "crew_count": 0, "water_capacity_l": 0, "fuel_percent": 80, "blocked_by": []},
     ]
@@ -117,3 +117,13 @@ def test_data_source_defaults_to_csv_and_rejects_unknown(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match="DATA_SOURCE"):
         get_source()
     get_source.cache_clear()
+
+
+@pytest.mark.parametrize("status", ["en_route", "on_scene"])
+def test_incomplete_crew_cannot_go_out(client, status):
+    # SIM-2 needs 1 person and has none
+    assert_error(client.patch("/api/vehicles/2", json={"status": status}), 409, "crew_incomplete")
+
+
+def test_incomplete_crew_can_still_change_to_other_statuses(client):
+    assert client.patch("/api/vehicles/2", json={"status": "available"}).status_code == 200

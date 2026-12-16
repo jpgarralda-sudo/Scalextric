@@ -159,3 +159,19 @@ def test_municipality_can_be_cleared(admin, source):
 
 def test_empty_municipality_is_422(admin):
     assert code(admin.post("/api/admin/bases", json={**NEW_BASE, "municipality_code": ""})) == (422, "invalid_request")
+
+
+def test_reason_is_optional_and_kept_in_the_audit(admin, source):
+    admin.post("/api/admin/bases", json={**NEW_BASE, "reason": "Nueva base de verano"})
+    assert source.audit[-1]["reason"] == "Nueva base de verano"
+
+    admin.patch("/api/admin/vehicles/1", json={"retired": True, "fuel_percent": 10, "reason": "Fin de vida útil"})
+    assert [(e["action"], e["reason"]) for e in source.audit[-2:]] == [
+        ("vehicle.updated", "Fin de vida útil"), ("vehicle.retired", "Fin de vida útil")]
+
+    admin.patch("/api/admin/bases/3", json={"retired": True})
+    assert source.audit[-1]["reason"] is None
+
+
+def test_overlong_reason_is_422(admin):
+    assert code(admin.patch("/api/admin/bases/1", json={"reason": "x" * 501})) == (422, "invalid_request")

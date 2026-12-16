@@ -37,8 +37,10 @@ def _changed(current: dict, changes: dict) -> dict:
 
 # A vehicle on an emergency cannot be retired
 BUSY_STATUSES = ("en_route", "on_scene", "returning")
-# A blocked vehicle (open breakdown, expired ITV) cannot enter these
+# Leaving the base (AT_BASE -> GOING_OUT) needs no open breakdown, a valid ITV and the minimum crew.
+# A vehicle already out is not stopped: someone leaving its crew mid-emergency does not strand it.
 GOING_OUT = ("en_route", "on_scene")
+AT_BASE = ("available", "out_of_service")
 
 
 def _plan_update(current: dict, changes: dict) -> tuple[dict, str | None]:
@@ -167,16 +169,16 @@ class CsvSource:
     def list_users(self) -> list[dict]:
         return [{k: u[k] for k in ADMIN_USER_FIELDS} for u in sorted(self._users.values(), key=lambda u: u["id"])]
 
-    def create_user(self, fields: dict, password_hash: str, actor: str) -> dict:
+    def create_user(self, fields: dict, password_hash: str, actor: str, reason: str | None = None) -> dict:
         if fields["username"] in self._users:
             raise Conflict("username_taken")
         self._check_email(fields["email"])
         user = {**fields, "id": len(self._users) + 1, "password_hash": password_hash}
         self._users[user["username"]] = user
-        self.log(actor, "user.created", "user", user["id"])
+        self.log(actor, "user.created", "user", user["id"], reason=reason)
         return {k: user[k] for k in ADMIN_USER_FIELDS}
 
-    def update_user(self, user_id: int, changes: dict, actor: str) -> dict | None:
+    def update_user(self, user_id: int, changes: dict, actor: str, reason: str | None = None) -> dict | None:
         user = self._user_by_id(user_id)
         if user is None:
             return None
@@ -185,16 +187,16 @@ class CsvSource:
             self._check_email(changes["email"], user_id)
         if changes:
             user.update(changes)
-            self.log(actor, "user.updated", "user", user_id, details=changes)
+            self.log(actor, "user.updated", "user", user_id, details=changes, reason=reason)
         return {k: user[k] for k in ADMIN_USER_FIELDS}
 
-    def set_password(self, user_id: int, password_hash: str, actor: str) -> bool:
+    def set_password(self, user_id: int, password_hash: str, actor: str, reason: str | None = None) -> bool:
         user = self._user_by_id(user_id)
         if user is None:
             return False
         user["password_hash"] = password_hash
         self._sessions = {k: v for k, v in self._sessions.items() if v["user_id"] != user_id}
-        self.log(actor, "user.password_changed", "user", user_id)
+        self.log(actor, "user.password_changed", "user", user_id, reason=reason)
         return True
 
     def list_audit(self, actor: str | None = None, limit: int = 200) -> list[dict]:
@@ -231,26 +233,26 @@ class CsvSource:
         return [dict(v) for v in self._vehicles.values()
                 if (status is None or v["status"] == status) and (include_retired or v["retired_at"] is None)]
 
-    def _apply(self, kind: str, item: dict, changes: dict, actor: str) -> dict:
+    def _apply(self, kind: str, item: dict, changes: dict, actor: str, reason: str | None = None) -> dict:
         """Edit an in-memory base or vehicle and log it, like DbSource does in one transaction."""
         fields, flip = _plan_update(item, changes)
         if fields:
             item.update(fields)
-            self.log(actor, f"{kind}.updated", kind, item["id"], details=fields)
+            self.log(actor, f"{kind}.updated", kind, item["id"], details=fields, reason=reason)
         if flip:
             item["retired_at"] = datetime.now(timezone.utc) if flip == "retired" else None
-            self.log(actor, f"{kind}.{flip}", kind, item["id"])
+            self.log(actor, f"{kind}.{flip}", kind, item["id"], reason=reason)
         return dict(item)
 
-    def create_base(self, fields: dict, actor: str) -> dict:
+    def create_base(self, fields: dict, actor: str, reason: str | None = None) -> dict:
         if any(b["name"] == fields["name"] for b in self._bases):
             raise Conflict("name_taken")
         base = {**fields, "id": len(self._bases) + 1, "retired_at": None}
         self._bases.append(base)
-        self.log(actor, "base.created", "base", base["id"])
+        self.log(actor, "base.created", "base", base["id"], reason=reason)
         return dict(base)
 
-    def update_base(self, base_id: int, changes: dict, actor: str) -> dict | None:
+    def update_base(self, base_id: int, changes: dict, actor: str, reason: str | None = None) -> dict | None:
         base = next((b for b in self._bases if b["id"] == base_id), None)
         if base is None:
             return None
@@ -261,19 +263,19 @@ class CsvSource:
                 raise Conflict("base_has_vehicles")
             if any(p["base_id"] == base_id and p["retired_at"] is None for p in self._personnel.values()):
                 raise Conflict("base_has_personnel")
-        return self._apply("base", base, changes, actor)
+        return self._apply("base", base, changes, actor, reason=reason)
 
-    def create_vehicle(self, fields: dict, actor: str) -> dict:
+    def create_vehicle(self, fields: dict, actor: str, reason: str | None = None) -> dict:
         if any(v["call_sign"] == fields["call_sign"] for v in self._vehicles.values()):
             raise Conflict("call_sign_taken")
         vehicle = {**fields, "id": len(self._vehicles) + 1, "status": "available", "crew_count": 0,
                    "retired_at": None}
         self._vehicles[vehicle["id"]] = vehicle
         self._recount()
-        self.log(actor, "vehicle.created", "vehicle", vehicle["id"])
+        self.log(actor, "vehicle.created", "vehicle", vehicle["id"], reason=reason)
         return dict(vehicle)
 
-    def update_vehicle(self, vehicle_id: int, changes: dict, actor: str) -> dict | None:
+    def update_vehicle(self, vehicle_id: int, changes: dict, actor: str, reason: str | None = None) -> dict | None:
         vehicle = self._vehicles.get(vehicle_id)
         if vehicle is None:
             return None
@@ -285,7 +287,7 @@ class CsvSource:
         base_id = changes.get("base_id", vehicle["base_id"])
         if flip == "restored" and not any(b["id"] == base_id and b["retired_at"] is None for b in self._bases):
             raise Conflict("base_retired")
-        return self._apply("vehicle", vehicle, changes, actor)
+        return self._apply("vehicle", vehicle, changes, actor, reason=reason)
 
     def log(self, actor: str, action: str, entity_type: str, entity_id: int | None = None,
             reason: str | None = None, details: dict | None = None) -> None:
@@ -301,17 +303,17 @@ class CsvSource:
     def list_personnel(self) -> list[dict]:
         return [dict(p) for p in self._personnel.values()]
 
-    def create_personnel(self, fields: dict, actor: str) -> dict:
+    def create_personnel(self, fields: dict, actor: str, reason: str | None = None) -> dict:
         if any(p["call_sign"] == fields["call_sign"] for p in self._personnel.values()):
             raise Conflict("call_sign_taken")
         person = {"vehicle_id": None, **fields, "id": len(self._personnel) + 1, "status": "available",
                   "retired_at": None}
         self._personnel[person["id"]] = person
-        self.log(actor, "personnel.created", "personnel", person["id"])
+        self.log(actor, "personnel.created", "personnel", person["id"], reason=reason)
         self._recount()
         return dict(person)
 
-    def update_personnel(self, person_id: int, changes: dict, actor: str) -> dict | None:
+    def update_personnel(self, person_id: int, changes: dict, actor: str, reason: str | None = None) -> dict | None:
         person = self._personnel.get(person_id)
         if person is None:
             return None
@@ -324,32 +326,32 @@ class CsvSource:
                 raise Conflict("base_retired")
             if vehicle_id is not None and self._vehicles[vehicle_id]["retired_at"] is not None:
                 raise Conflict("vehicle_retired")
-        saved = self._apply("personnel", person, changes, actor)
+        saved = self._apply("personnel", person, changes, actor, reason=reason)
         self._recount()
         return saved
 
     def list_maintenance(self) -> list[dict]:
         return [dict(m) for m in self._maintenance.values()]
 
-    def create_maintenance(self, fields: dict, actor: str) -> dict:
+    def create_maintenance(self, fields: dict, actor: str, reason: str | None = None) -> dict:
         record = {"notes": None, "next_check_date": None, "itv_expiry_date": None, **fields,
                   "id": len(self._maintenance) + 1, "opened_at": datetime.now(timezone.utc), "closed_at": None}
         self._maintenance[record["id"]] = record
-        self.log(actor, "maintenance.created", "maintenance", record["id"])
+        self.log(actor, "maintenance.created", "maintenance", record["id"], reason=reason)
         self._recount()
         return dict(record)
 
-    def update_maintenance(self, record_id: int, changes: dict, actor: str) -> dict | None:
+    def update_maintenance(self, record_id: int, changes: dict, actor: str, reason: str | None = None) -> dict | None:
         record = self._maintenance.get(record_id)
         if record is None:
             return None
         fields, flip = _plan_close(record, changes)
         if fields:
             record.update(fields)
-            self.log(actor, "maintenance.updated", "maintenance", record_id, details=fields)
+            self.log(actor, "maintenance.updated", "maintenance", record_id, details=fields, reason=reason)
         if flip:
             record["closed_at"] = datetime.now(timezone.utc) if flip == "closed" else None
-            self.log(actor, f"maintenance.{flip}", "maintenance", record_id)
+            self.log(actor, f"maintenance.{flip}", "maintenance", record_id, reason=reason)
         self._recount()
         return dict(record)
 
@@ -360,14 +362,14 @@ class CsvSource:
     def list_equipment(self) -> list[dict]:
         return [self._with_minimum(e) for e in self._equipment.values()]
 
-    def create_equipment(self, fields: dict, actor: str) -> dict:
+    def create_equipment(self, fields: dict, actor: str, reason: str | None = None) -> dict:
         item = {"check_due_date": None, **fields, "id": len(self._equipment) + 1,
                 "available_quantity": fields["total_quantity"], "retired_at": None}
         self._equipment[item["id"]] = item
-        self.log(actor, "equipment.created", "equipment", item["id"])
+        self.log(actor, "equipment.created", "equipment", item["id"], reason=reason)
         return self._with_minimum(item)
 
-    def update_equipment(self, item_id: int, changes: dict, actor: str) -> dict | None:
+    def update_equipment(self, item_id: int, changes: dict, actor: str, reason: str | None = None) -> dict | None:
         item = self._equipment.get(item_id)
         if item is None:
             return None
@@ -376,7 +378,7 @@ class CsvSource:
                 _plan_update(item, changes)[1] == "retired" and out > 0):
             raise Conflict("equipment_in_use")
         item["available_quantity"] = changes.get("total_quantity", item["total_quantity"]) - out
-        return self._with_minimum(self._apply("equipment", item, changes, actor))
+        return self._with_minimum(self._apply("equipment", item, changes, actor, reason=reason))
 
     def set_vehicle_status(self, vehicle_id: int, status: str, actor: str, reason: str | None = None,
                            municipality_code: str | None = None) -> dict | None:
@@ -386,8 +388,11 @@ class CsvSource:
         if vehicle["retired_at"] is not None:
             raise Conflict("vehicle_retired")
         self._recount()
-        if status in GOING_OUT and vehicle["blocked_by"]:
-            raise Conflict("vehicle_blocked")
+        if status in GOING_OUT and vehicle["status"] in AT_BASE:
+            if vehicle["blocked_by"]:
+                raise Conflict("vehicle_blocked")
+            if vehicle["crew_count"] < vehicle["min_crew"]:
+                raise Conflict("crew_incomplete")
         details = _status_details(vehicle["status"], status, municipality_code)
         vehicle["status"] = status
         self.log(actor, "vehicle.status_changed", "vehicle", vehicle_id, reason, details)
@@ -500,7 +505,7 @@ class DbSource:
             ).fetchall()
 
     def _apply(self, conn, kind: str, table: str, current: dict, changes: dict, actor: str,
-               extra_sql: list | None = None) -> None:
+               extra_sql: list | None = None, reason: str | None = None) -> None:
         """Write the changed columns, the retired mark and their audit_log rows (caller's transaction)."""
         fields, flip = _plan_update(current, changes)
         columns = {k: v for k, v in fields.items() if k not in ("lat", "lon")}
@@ -512,23 +517,23 @@ class DbSource:
             conn.execute(sql.SQL("UPDATE {} SET {} WHERE id = %s").format(sql.Identifier(table), sql.SQL(", ").join(sets)),
                          [*values, current["id"]])
         if fields:
-            self._log(conn, actor, f"{kind}.updated", kind, current["id"], details=fields)
+            self._log(conn, actor, f"{kind}.updated", kind, current["id"], details=fields, reason=reason)
         if flip:
-            self._log(conn, actor, f"{kind}.{flip}", kind, current["id"])
+            self._log(conn, actor, f"{kind}.{flip}", kind, current["id"], reason=reason)
 
-    def create_base(self, fields: dict, actor: str) -> dict:
+    def create_base(self, fields: dict, actor: str, reason: str | None = None) -> dict:
         try:
             with self._connect() as conn:
                 base_id = conn.execute(
                     "INSERT INTO bases (name, municipality_code, location)"
                     " VALUES (%(name)s, %(municipality_code)s, " + _POINT + ") RETURNING id", fields
                 ).fetchone()["id"]
-                self._log(conn, actor, "base.created", "base", base_id)
+                self._log(conn, actor, "base.created", "base", base_id, reason=reason)
                 return conn.execute(_BASE_SELECT + " WHERE id = %s", (base_id,)).fetchone()
         except psycopg.errors.UniqueViolation as error:
             raise Conflict(_taken(error)) from error
 
-    def update_base(self, base_id: int, changes: dict, actor: str) -> dict | None:
+    def update_base(self, base_id: int, changes: dict, actor: str, reason: str | None = None) -> dict | None:
         try:
             with self._connect() as conn:
                 base = conn.execute(_BASE_SELECT + " WHERE id = %s FOR UPDATE", (base_id,)).fetchone()
@@ -544,12 +549,12 @@ class DbSource:
                 moved = [] if not ({"lat", "lon"} & fields.keys()) else [sql.SQL(
                     "location = extensions.st_setsrid(extensions.st_makepoint({}, {}), 4326)::extensions.geography"
                 ).format(sql.Literal(fields.get("lon", base["lon"])), sql.Literal(fields.get("lat", base["lat"])))]
-                self._apply(conn, "base", "bases", base, changes, actor, moved)
+                self._apply(conn, "base", "bases", base, changes, actor, moved, reason=reason)
                 return conn.execute(_BASE_SELECT + " WHERE id = %s", (base_id,)).fetchone()
         except psycopg.errors.UniqueViolation as error:
             raise Conflict(_taken(error)) from error
 
-    def create_vehicle(self, fields: dict, actor: str) -> dict:
+    def create_vehicle(self, fields: dict, actor: str, reason: str | None = None) -> dict:
         try:
             with self._connect() as conn:
                 vehicle_id = conn.execute(
@@ -557,12 +562,12 @@ class DbSource:
                     " VALUES (%(call_sign)s, %(type)s, %(min_crew)s, %(water_capacity_l)s, %(fuel_percent)s,"
                     " %(base_id)s) RETURNING id", fields
                 ).fetchone()["id"]
-                self._log(conn, actor, "vehicle.created", "vehicle", vehicle_id)
+                self._log(conn, actor, "vehicle.created", "vehicle", vehicle_id, reason=reason)
                 return conn.execute(_VEHICLE_SELECT + " WHERE v.id = %s", (vehicle_id,)).fetchone()
         except psycopg.errors.UniqueViolation as error:
             raise Conflict(_taken(error)) from error
 
-    def update_vehicle(self, vehicle_id: int, changes: dict, actor: str) -> dict | None:
+    def update_vehicle(self, vehicle_id: int, changes: dict, actor: str, reason: str | None = None) -> dict | None:
         try:
             with self._connect() as conn:
                 vehicle = conn.execute(
@@ -578,7 +583,7 @@ class DbSource:
                         "SELECT 1 FROM bases WHERE id = %s AND retired_at IS NULL",
                         (changes.get("base_id", vehicle["base_id"]),)).fetchone():
                     raise Conflict("base_retired")
-                self._apply(conn, "vehicle", "vehicles", vehicle, changes, actor)
+                self._apply(conn, "vehicle", "vehicles", vehicle, changes, actor, reason=reason)
                 return conn.execute(_VEHICLE_SELECT + " WHERE v.id = %s", (vehicle_id,)).fetchone()
         except psycopg.errors.UniqueViolation as error:
             raise Conflict(_taken(error)) from error
@@ -587,7 +592,7 @@ class DbSource:
         with self._connect() as conn:
             return conn.execute(_PERSONNEL_SELECT + " ORDER BY id").fetchall()
 
-    def create_personnel(self, fields: dict, actor: str) -> dict:
+    def create_personnel(self, fields: dict, actor: str, reason: str | None = None) -> dict:
         try:
             with self._connect() as conn:
                 person_id = conn.execute(
@@ -595,12 +600,12 @@ class DbSource:
                     " VALUES (%(call_sign)s, %(role)s, %(shift)s, %(base_id)s, %(vehicle_id)s) RETURNING id",
                     {"vehicle_id": None, **fields},
                 ).fetchone()["id"]
-                self._log(conn, actor, "personnel.created", "personnel", person_id)
+                self._log(conn, actor, "personnel.created", "personnel", person_id, reason=reason)
                 return conn.execute(_PERSONNEL_SELECT + " WHERE id = %s", (person_id,)).fetchone()
         except psycopg.errors.UniqueViolation as error:
             raise Conflict(_taken(error)) from error
 
-    def update_personnel(self, person_id: int, changes: dict, actor: str) -> dict | None:
+    def update_personnel(self, person_id: int, changes: dict, actor: str, reason: str | None = None) -> dict | None:
         try:
             with self._connect() as conn:
                 person = conn.execute(_PERSONNEL_SELECT + " WHERE id = %s FOR UPDATE", (person_id,)).fetchone()
@@ -615,7 +620,7 @@ class DbSource:
                     if vehicle_id is not None and conn.execute(
                             "SELECT retired_at FROM vehicles WHERE id = %s", (vehicle_id,)).fetchone()["retired_at"]:
                         raise Conflict("vehicle_retired")
-                self._apply(conn, "personnel", "personnel", person, changes, actor)
+                self._apply(conn, "personnel", "personnel", person, changes, actor, reason=reason)
                 return conn.execute(_PERSONNEL_SELECT + " WHERE id = %s", (person_id,)).fetchone()
         except psycopg.errors.UniqueViolation as error:
             raise Conflict(_taken(error)) from error
@@ -624,17 +629,17 @@ class DbSource:
         with self._connect() as conn:
             return conn.execute(_MAINTENANCE_SELECT + " ORDER BY id").fetchall()
 
-    def create_maintenance(self, fields: dict, actor: str) -> dict:
+    def create_maintenance(self, fields: dict, actor: str, reason: str | None = None) -> dict:
         with self._connect() as conn:
             record_id = conn.execute(
                 "INSERT INTO maintenance_records (vehicle_id, kind, notes, next_check_date, itv_expiry_date)"
                 " VALUES (%(vehicle_id)s, %(kind)s, %(notes)s, %(next_check_date)s, %(itv_expiry_date)s)"
                 " RETURNING id", {"notes": None, "next_check_date": None, "itv_expiry_date": None, **fields},
             ).fetchone()["id"]
-            self._log(conn, actor, "maintenance.created", "maintenance", record_id)
+            self._log(conn, actor, "maintenance.created", "maintenance", record_id, reason=reason)
             return conn.execute(_MAINTENANCE_SELECT + " WHERE id = %s", (record_id,)).fetchone()
 
-    def update_maintenance(self, record_id: int, changes: dict, actor: str) -> dict | None:
+    def update_maintenance(self, record_id: int, changes: dict, actor: str, reason: str | None = None) -> dict | None:
         with self._connect() as conn:
             record = conn.execute(_MAINTENANCE_SELECT + " WHERE id = %s FOR UPDATE", (record_id,)).fetchone()
             if record is None:
@@ -647,26 +652,26 @@ class DbSource:
                 conn.execute(sql.SQL("UPDATE maintenance_records SET {} WHERE id = %s").format(sql.SQL(", ").join(sets)),
                              [*fields.values(), record_id])
             if fields:
-                self._log(conn, actor, "maintenance.updated", "maintenance", record_id, details=fields)
+                self._log(conn, actor, "maintenance.updated", "maintenance", record_id, details=fields, reason=reason)
             if flip:
-                self._log(conn, actor, f"maintenance.{flip}", "maintenance", record_id)
+                self._log(conn, actor, f"maintenance.{flip}", "maintenance", record_id, reason=reason)
             return conn.execute(_MAINTENANCE_SELECT + " WHERE id = %s", (record_id,)).fetchone()
 
     def list_equipment(self) -> list[dict]:
         with self._connect() as conn:
             return conn.execute(_EQUIPMENT_SELECT + " ORDER BY id").fetchall()
 
-    def create_equipment(self, fields: dict, actor: str) -> dict:
+    def create_equipment(self, fields: dict, actor: str, reason: str | None = None) -> dict:
         with self._connect() as conn:
             item_id = conn.execute(
                 "INSERT INTO equipment (type, total_quantity, available_quantity, min_recommended, location,"
                 " check_due_date) VALUES (%(type)s, %(total_quantity)s, %(total_quantity)s, %(min_recommended)s,"
                 " %(location)s, %(check_due_date)s) RETURNING id", {"check_due_date": None, **fields},
             ).fetchone()["id"]
-            self._log(conn, actor, "equipment.created", "equipment", item_id)
+            self._log(conn, actor, "equipment.created", "equipment", item_id, reason=reason)
             return conn.execute(_EQUIPMENT_SELECT + " WHERE id = %s", (item_id,)).fetchone()
 
-    def update_equipment(self, item_id: int, changes: dict, actor: str) -> dict | None:
+    def update_equipment(self, item_id: int, changes: dict, actor: str, reason: str | None = None) -> dict | None:
         with self._connect() as conn:
             item = conn.execute(_EQUIPMENT_SELECT + " WHERE id = %s FOR UPDATE", (item_id,)).fetchone()
             if item is None:
@@ -678,7 +683,7 @@ class DbSource:
             # The units out stay out: available follows the new total
             available = [] if "total_quantity" not in changes else [
                 sql.SQL("available_quantity = {}").format(sql.Literal(changes["total_quantity"] - out))]
-            self._apply(conn, "equipment", "equipment", item, changes, actor, available)
+            self._apply(conn, "equipment", "equipment", item, changes, actor, available, reason=reason)
             return conn.execute(_EQUIPMENT_SELECT + " WHERE id = %s", (item_id,)).fetchone()
 
     @staticmethod
@@ -698,7 +703,7 @@ class DbSource:
         with self._connect() as conn:
             return conn.execute(_USER_SELECT + " ORDER BY id").fetchall()
 
-    def create_user(self, fields: dict, password_hash: str, actor: str) -> dict:
+    def create_user(self, fields: dict, password_hash: str, actor: str, reason: str | None = None) -> dict:
         try:
             with self._connect() as conn:  # user and audit row in one transaction
                 user = conn.execute(
@@ -707,12 +712,12 @@ class DbSource:
                     " RETURNING " + ", ".join(ADMIN_USER_FIELDS),
                     {**fields, "hash": password_hash},
                 ).fetchone()
-                self._log(conn, actor, "user.created", "user", user["id"])
+                self._log(conn, actor, "user.created", "user", user["id"], reason=reason)
                 return user
         except psycopg.errors.UniqueViolation as error:
             raise Conflict(_taken(error)) from error
 
-    def update_user(self, user_id: int, changes: dict, actor: str) -> dict | None:
+    def update_user(self, user_id: int, changes: dict, actor: str, reason: str | None = None) -> dict | None:
         try:
             with self._connect() as conn:
                 user = conn.execute(_USER_SELECT + " WHERE id = %s FOR UPDATE", (user_id,)).fetchone()
@@ -725,18 +730,18 @@ class DbSource:
                 assignments = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(k)) for k in changes)
                 conn.execute(sql.SQL("UPDATE users SET {} WHERE id = %s").format(assignments),
                              [*changes.values(), user_id])
-                self._log(conn, actor, "user.updated", "user", user_id, details=changes)
+                self._log(conn, actor, "user.updated", "user", user_id, details=changes, reason=reason)
                 return {**user, **changes}
         except psycopg.errors.UniqueViolation as error:
             raise Conflict(_taken(error)) from error
 
-    def set_password(self, user_id: int, password_hash: str, actor: str) -> bool:
+    def set_password(self, user_id: int, password_hash: str, actor: str, reason: str | None = None) -> bool:
         with self._connect() as conn:
             if conn.execute("UPDATE users SET password_hash = %s WHERE id = %s RETURNING id",
                             (password_hash, user_id)).fetchone() is None:
                 return False
             conn.execute("DELETE FROM sessions WHERE user_id = %s", (user_id,))
-            self._log(conn, actor, "user.password_changed", "user", user_id)
+            self._log(conn, actor, "user.password_changed", "user", user_id, reason=reason)
             return True
 
     def list_audit(self, actor: str | None = None, limit: int = 200) -> list[dict]:
@@ -767,9 +772,12 @@ class DbSource:
                 return None
             if old["retired_at"] is not None:
                 raise Conflict("vehicle_retired")
-            if status in GOING_OUT and conn.execute(_VEHICLE_SELECT + " WHERE v.id = %s",
-                                                     (vehicle_id,)).fetchone()["blocked_by"]:
-                raise Conflict("vehicle_blocked")
+            if status in GOING_OUT and old["status"] in AT_BASE:
+                current = conn.execute(_VEHICLE_SELECT + " WHERE v.id = %s", (vehicle_id,)).fetchone()
+                if current["blocked_by"]:
+                    raise Conflict("vehicle_blocked")
+                if current["crew_count"] < current["min_crew"]:
+                    raise Conflict("crew_incomplete")
             conn.execute("UPDATE vehicles SET status = %s WHERE id = %s", (status, vehicle_id))
             self._log(conn, actor, "vehicle.status_changed", "vehicle", vehicle_id, reason,
                       _status_details(old["status"], status, municipality_code))
