@@ -74,7 +74,6 @@ Backend (PowerShell, desde `backend/`):
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-python load_db.py               # crea el esquema si falta y carga data/ en una base vacía
 python create_users.py          # crea admin y usuarios de prueba si no existen (contraseñas: SEED_ADMIN_PASSWORD, SEED_USER_PASSWORD o aleatorias)
 pytest                          # tests
 uvicorn app.main:app --reload --port 8001   # servidor en http://127.0.0.1:8001 (salud: /health); el 8000 lo reserva Windows
