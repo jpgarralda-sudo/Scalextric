@@ -89,7 +89,7 @@ export async function setVehicleStatus(
 }
 
 export const isFree = (vehicle: Vehicle) =>
-  vehicle.status === 'available' && vehicle.crew_count >= vehicle.min_crew
+  vehicle.status === 'available' && vehicle.crew_count >= vehicle.min_crew && vehicle.blocked_by.length === 0
 
 // Only a person triggers this. The API must enforce the same rule (T20)
 export async function sendVehicle(id: number, municipalityCode: string, assignedBy: string) {

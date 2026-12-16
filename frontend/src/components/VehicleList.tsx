@@ -12,6 +12,8 @@ import {
 } from '../data/vehicles'
 import { STATUS_LABELS, type ResourceStatus, type Vehicle } from '../types/inventory'
 
+const BLOCKS = { breakdown: 'avería abierta', itv_expired: 'ITV caducada' }
+
 function crewState(vehicle: Vehicle) {
   if (vehicle.crew_count >= vehicle.min_crew) return { key: 'full', label: 'Completa' }
   if (vehicle.crew_count > 0) return { key: 'partial', label: 'Incompleta' }
@@ -125,6 +127,11 @@ export function VehicleList() {
                     <span className="crew" data-crew={crew.key}>
                       {crew.label} ({vehicle.crew_count} de {vehicle.min_crew})
                     </span>
+                    {vehicle.blocked_by.length > 0 && (
+                      <span className="blocked">
+                        No se puede enviar: {vehicle.blocked_by.map((block) => BLOCKS[block]).join(' y ')}
+                      </span>
+                    )}
                     <span className="fleet-data">
                       {vehicle.water_capacity_l > 0 &&
                         `${vehicle.water_capacity_l.toLocaleString('es-ES', { useGrouping: 'always' })} L de agua · `}

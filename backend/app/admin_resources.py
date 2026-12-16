@@ -1,8 +1,8 @@
-"""Admin area for services and resources: bases, vehicles, personnel and equipment (maintenance
-comes next). Nothing is deleted: `"retired": true` takes a resource out of use and keeps its history."""
+"""Admin area for services and resources: bases, vehicles, personnel, equipment and
+maintenance records (these are closed, not retired). Nothing is deleted: `"retired": true` takes a resource out of use and keeps its history."""
 
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -66,6 +66,7 @@ class AdminVehicle(BaseModel):
     crew_count: int
     water_capacity_l: int
     fuel_percent: int
+    blocked_by: list[str]
     retired_at: datetime | None
 
 
@@ -312,3 +313,65 @@ def update_equipment(item_id: int, changes: EquipmentChanges, source=Depends(get
     if item is None:
         raise not_found("equipment_not_found", "el material", item_id)
     return item
+
+
+class MaintenanceRecord(BaseModel):
+    id: int
+    vehicle_id: int
+    kind: str
+    opened_at: datetime
+    closed_at: datetime | None
+    next_check_date: date | None
+    itv_expiry_date: date | None
+    notes: str | None
+
+
+Notes = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+
+
+class NewMaintenance(BaseModel):
+    """An open breakdown, or an expired ITV on the latest record that has one, blocks dispatch."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    vehicle_id: int
+    kind: Literal["preventive", "breakdown"]
+    notes: Notes | None = None
+    next_check_date: date | None = None
+    itv_expiry_date: date | None = None
+
+
+class MaintenanceChanges(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["preventive", "breakdown"] | None = None
+    notes: Notes | None = None
+    next_check_date: date | None = None
+    itv_expiry_date: date | None = None
+    closed: bool | None = None  # false reopens a record closed by mistake
+
+
+@router.get("/maintenance", response_model=list[MaintenanceRecord])
+def list_maintenance(source=Depends(get_source)):
+    return source.list_maintenance()
+
+
+@router.post("/maintenance", response_model=MaintenanceRecord, status_code=201)
+def create_maintenance(new: NewMaintenance, source=Depends(get_source), admin=Depends(require_admin)):
+    if new.vehicle_id not in {v["id"] for v in source.list_vehicles()}:  # in use only
+        raise HTTPException(422, detail={"code": "unknown_vehicle",
+                                         "message": f"No hay ningún vehículo en uso con id {new.vehicle_id}."})
+    return source.create_maintenance(new.model_dump(), admin["username"])
+
+
+@router.patch("/maintenance/{record_id}", response_model=MaintenanceRecord)
+def update_maintenance(record_id: int, changes: MaintenanceChanges, source=Depends(get_source),
+                       admin=Depends(require_admin)):
+    values = changes.model_dump(exclude_none=True)
+    for field in ("notes", "next_check_date", "itv_expiry_date"):  # an explicit null clears them
+        if field in changes.model_fields_set:
+            values[field] = getattr(changes, field)
+    record = source.update_maintenance(record_id, values, admin["username"])
+    if record is None:
+        raise not_found("maintenance_not_found", "el parte", record_id)
+    return record

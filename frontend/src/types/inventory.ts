@@ -25,8 +25,7 @@ export type Base = {
   lon: number
 }
 
-// GET /api/vehicles. `assignable` and `blocked_reason` are left out on purpose:
-// the server computes them from maintenance records, which the screen lacks
+// GET /api/vehicles
 export type Vehicle = {
   id: number
   call_sign: string
@@ -37,6 +36,7 @@ export type Vehicle = {
   crew_count: number
   water_capacity_l: number
   fuel_percent: number
+  blocked_by: ('breakdown' | 'itv_expired')[] // open breakdown or expired ITV: cannot be dispatched
 }
 
 // GET /api/municipalities
@@ -119,4 +119,16 @@ export type AdminEquipment = {
   location: string
   check_due_date: string | null // YYYY-MM-DD
   retired_at: string | null
+}
+
+// GET /api/admin/maintenance
+export type MaintenanceRecord = {
+  id: number
+  vehicle_id: number
+  kind: 'preventive' | 'breakdown'
+  opened_at: string
+  closed_at: string | null
+  next_check_date: string | null
+  itv_expiry_date: string | null
+  notes: string | null
 }

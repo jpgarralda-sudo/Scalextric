@@ -59,3 +59,14 @@ vehículo de prueba que quedan retirados al acabar.
 - `below_minimum` = disponibles por debajo del mínimo. La web marca también la fecha caducada.
 - Fuera de esta parte: las entradas y salidas de los operadores (`POST /api/equipment/{id}/movements`
   en el contrato).
+
+## Parte 4: mantenimiento
+
+- Parte: vehículo (en uso; no se cambia después), tipo (revisión o avería), notas, próxima revisión
+  e ITV válida hasta. Los partes no se retiran: se cierran y, si fue un error, se reabren
+  (`maintenance.closed` / `maintenance.reopened`).
+- `blocked_by` en cada vehículo: `breakdown` si tiene una avería abierta, `itv_expired` si la ITV
+  del parte más reciente que la tenga es anterior a hoy. Sin ningún dato de ITV no se bloquea.
+- Enviar un vehículo bloqueado (pasarlo a «en camino») da 409 `vehicle_blocked`. Sí puede
+  volver si ya estaba fuera. La web no lo cuenta como libre y dice por qué.
+- Atajo: el «hoy» de la base es el día UTC.

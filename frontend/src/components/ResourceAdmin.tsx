@@ -3,13 +3,33 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 // One admin section: a table of items (retired ones included) and a create/edit form.
 // Nothing is deleted: "Retirar" takes an item out of use and "Recuperar" brings it back.
 
-type Retirable = { id: number; retired_at: string | null }
+type Item = { id: number }
+
+// The on/off button of each row: retire/restore by default, close/reopen for maintenance
+export type Toggle = {
+  key: string // timestamp field, empty while the item is in use (or open)
+  send: string // boolean field the PATCH takes
+  states: [string, string]
+  actions: [string, string]
+  done: [string, string]
+  caption: string
+}
+
+const RETIRE: Toggle = {
+  key: 'retired_at',
+  send: 'retired',
+  states: ['En uso', 'Retirado'],
+  actions: ['Retirar', 'Recuperar'],
+  done: ['recuperado', 'retirado'],
+  caption: 'Los retirados no se pueden usar, pero se conservan con su historial.',
+}
 
 export type Field = {
   name: string
   label: string
   type: 'text' | 'number' | 'date' | 'select'
   optional?: boolean
+  createOnly?: boolean // not shown nor sent when editing
   min?: number
   max?: number
   step?: string
@@ -18,7 +38,7 @@ export type Field = {
 
 export type Column<T> = { label: string; value: (item: T) => ReactNode }
 
-type Props<T extends Retirable> = {
+type Props<T extends Item> = {
   id: string
   title: string
   noun: string // "la base", "el vehículo"
@@ -29,6 +49,7 @@ type Props<T extends Retirable> = {
   create: (values: Record<string, unknown>) => Promise<T>
   update: (id: number, values: Record<string, unknown>) => Promise<T>
   onChanged: () => void
+  toggle?: Toggle
 }
 
 function read(form: FormData, fields: Field[]) {
@@ -45,13 +66,15 @@ function read(form: FormData, fields: Field[]) {
   return values
 }
 
-export function ResourceAdmin<T extends Retirable>(props: Props<T>) {
-  const { id, title, noun, name, columns, fields, load, create, update, onChanged } = props
+export function ResourceAdmin<T extends Item>(props: Props<T>) {
+  const { id, title, noun, name, columns, load, create, update, onChanged, toggle = RETIRE } = props
   const [items, setItems] = useState<T[]>([])
   const [editing, setEditing] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const fields = editing ? props.fields.filter((field) => !field.createOnly) : props.fields
+  const isOff = (item: T) => Boolean((item as Record<string, unknown>)[toggle.key])
 
   const reload = useCallback(() => {
     load().then(
@@ -97,7 +120,7 @@ export function ResourceAdmin<T extends Retirable>(props: Props<T>) {
       {done && <p className="admin-done" role="status">{done}</p>}
       <div className="table-wrap">
         <table>
-          <caption>Los retirados no se pueden usar, pero se conservan con su historial.</caption>
+          <caption>{toggle.caption}</caption>
           <thead>
             <tr>
               {columns.map((column) => <th scope="col" key={column.label}>{column.label}</th>)}
@@ -107,17 +130,17 @@ export function ResourceAdmin<T extends Retirable>(props: Props<T>) {
           </thead>
           <tbody>
             {items.map((item) => (
-              <tr key={item.id} data-retired={item.retired_at ? '' : undefined}>
+              <tr key={item.id} data-retired={isOff(item) ? '' : undefined}>
                 {columns.map((column) => <td key={column.label}>{column.value(item)}</td>)}
-                <td>{item.retired_at ? 'Retirado' : 'En uso'}</td>
+                <td>{toggle.states[Number(isOff(item))]}</td>
                 <td className="row-actions">
                   <button type="button" disabled={busy} onClick={() => { setEditing(item); setDone(null) }}>
                     Editar<span className="visually-hidden"> {name(item)}</span>
                   </button>
                   <button type="button" disabled={busy}
-                    onClick={() => run(() => update(item.id, { retired: !item.retired_at }),
-                      (saved) => `Se ha ${saved.retired_at ? 'retirado' : 'recuperado'} ${name(saved)}.`)}>
-                    {item.retired_at ? 'Recuperar' : 'Retirar'}<span className="visually-hidden"> {name(item)}</span>
+                    onClick={() => run(() => update(item.id, { [toggle.send]: !isOff(item) }),
+                      (saved) => `Se ha ${toggle.done[Number(isOff(saved))]} ${name(saved)}.`)}>
+                    {toggle.actions[Number(isOff(item))]}<span className="visually-hidden"> {name(item)}</span>
                   </button>
                 </td>
               </tr>

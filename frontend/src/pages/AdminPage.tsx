@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router'
-import { ResourceAdmin, type Column } from '../components/ResourceAdmin'
+import { ResourceAdmin, type Column, type Toggle } from '../components/ResourceAdmin'
 import {
   createBase,
   createEquipment,
+  createMaintenance,
   createPersonnel,
   createUser,
   createVehicle,
@@ -11,11 +12,13 @@ import {
   listAdminEquipment,
   listAdminPersonnel,
   listAdminVehicles,
+  listMaintenance,
   listAudit,
   listUsers,
   setPassword,
   updateBase,
   updateEquipment,
+  updateMaintenance,
   updatePersonnel,
   updateUser,
   updateVehicle,
@@ -23,7 +26,7 @@ import {
 import { loadReference, useReference } from '../data/reference'
 import { useSession } from '../data/session'
 import { loadVehicles, useVehicles } from '../data/vehicles'
-import { STATUS_LABELS, type AdminBase, type AdminEquipment, type AdminPerson, type AdminUser, type AdminVehicle, type AuditEntry } from '../types/inventory'
+import { STATUS_LABELS, type AdminBase, type AdminEquipment, type AdminPerson, type AdminUser, type AdminVehicle, type AuditEntry, type MaintenanceRecord } from '../types/inventory'
 
 const ACTIONS: Record<string, string> = {
   'vehicle.status_changed': 'Cambio de estado de vehículo',
@@ -50,8 +53,12 @@ const ACTIONS: Record<string, string> = {
   'equipment.updated': 'Edición de material',
   'equipment.retired': 'Material retirado',
   'equipment.restored': 'Material recuperado',
+  'maintenance.created': 'Alta de parte',
+  'maintenance.updated': 'Edición de parte',
+  'maintenance.closed': 'Parte cerrado',
+  'maintenance.reopened': 'Parte reabierto',
 }
-const ENTITIES: Record<string, string> = { vehicle: 'Vehículo', user: 'Usuario', base: 'Base', personnel: 'Personal', equipment: 'Material' }
+const ENTITIES: Record<string, string> = { vehicle: 'Vehículo', user: 'Usuario', base: 'Base', personnel: 'Personal', equipment: 'Material', maintenance: 'Mantenimiento' }
 const DETAIL_KEYS: Record<string, string> = { from: 'de', to: 'a', municipality_code: 'municipio' }
 
 const BASE_COLUMNS: Column<AdminBase>[] = [
@@ -84,6 +91,17 @@ const EQUIPMENT_COLUMNS: Column<AdminEquipment>[] = [
       : `${e.check_due_date}${e.check_due_date < today() ? ' (caducada)' : ''}`),
   },
 ]
+
+const KINDS = { preventive: 'Revisión', breakdown: 'Avería' }
+
+const CLOSE: Toggle = {
+  key: 'closed_at',
+  send: 'closed',
+  states: ['Abierto', 'Cerrado'],
+  actions: ['Cerrar', 'Reabrir'],
+  done: ['reabierto', 'cerrado'],
+  caption: 'Una avería abierta o una ITV caducada (la del parte más reciente que la tenga) impiden enviar el vehículo.',
+}
 
 const describeDetails = (details: AuditEntry['details']) =>
   Object.entries(details ?? {})
@@ -282,6 +300,7 @@ export function AdminPage() {
         <a href="#users-title">Usuarios</a> · <a href="#bases-title">Bases</a> ·{' '}
         <a href="#vehicles-title">Vehículos</a> · <a href="#personnel-title">Personal</a> ·{' '}
         <a href="#equipment-title">Material</a> ·{' '}
+        <a href="#maintenance-title">Mantenimiento</a> ·{' '}
         <a href="#audit-title">Registro</a>
       </div>
 
@@ -432,6 +451,43 @@ export function AdminPage() {
         load={listAdminEquipment}
         create={createEquipment}
         update={updateEquipment}
+        onChanged={refreshAll}
+      />
+
+      <ResourceAdmin<MaintenanceRecord>
+        id="maintenance-title"
+        title="Mantenimiento"
+        noun="un parte"
+        name={(m) => `el parte ${m.id}`}
+        toggle={CLOSE}
+        columns={[
+          { label: 'Parte', value: (m) => m.id },
+          { label: 'Vehículo', value: (m) => vehicles.find((v) => v.id === m.vehicle_id)?.call_sign ?? 'Vehículo retirado' },
+          { label: 'Tipo', value: (m) => KINDS[m.kind] },
+          { label: 'Abierto el', value: (m) => new Date(m.opened_at).toLocaleDateString('es-ES') },
+          { label: 'Próxima revisión', value: (m) => m.next_check_date ?? '—' },
+          { label: 'ITV hasta', value: (m) => m.itv_expiry_date ?? '—' },
+          { label: 'Notas', value: (m) => m.notes ?? '' },
+        ]}
+        fields={[
+          {
+            name: 'vehicle_id',
+            label: 'Vehículo',
+            type: 'select',
+            createOnly: true,
+            options: vehicles.map((v) => ({ value: v.id, label: v.call_sign })),
+          },
+          { name: 'kind', label: 'Tipo', type: 'select', options: [
+            { value: 'breakdown', label: 'Avería (bloquea el vehículo mientras esté abierta)' },
+            { value: 'preventive', label: 'Revisión' },
+          ] },
+          { name: 'notes', label: 'Notas', type: 'text', optional: true },
+          { name: 'next_check_date', label: 'Próxima revisión', type: 'date', optional: true },
+          { name: 'itv_expiry_date', label: 'ITV válida hasta', type: 'date', optional: true },
+        ]}
+        load={listMaintenance}
+        create={createMaintenance}
+        update={updateMaintenance}
         onChanged={refreshAll}
       />
 

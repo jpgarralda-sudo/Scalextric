@@ -1,4 +1,4 @@
-"""Vehicle inventory routes (T14). assignable/blocked_reason come with T19 and T20."""
+"""Vehicle inventory routes (T14). blocked_by (T20): what keeps a vehicle from being dispatched."""
 
 from typing import Annotated, Literal
 
@@ -24,6 +24,13 @@ class Vehicle(BaseModel):
     crew_count: int
     water_capacity_l: int
     fuel_percent: int
+    blocked_by: list[Literal["breakdown", "itv_expired"]]  # empty: it can be dispatched
+
+
+CONFLICTS = {
+    "vehicle_retired": "El vehículo está retirado y no se puede usar.",
+    "vehicle_blocked": "El vehículo tiene una avería abierta o la ITV caducada: no se puede enviar.",
+}
 
 
 class StatusChange(BaseModel):
@@ -50,9 +57,8 @@ def change_status(vehicle_id: int, change: StatusChange, source=Depends(get_sour
     try:
         vehicle = source.set_vehicle_status(vehicle_id, change.status, user["username"], change.reason,
                                             change.municipality_code)
-    except Conflict as error:  # vehicle_retired
-        raise HTTPException(409, detail={"code": error.code,
-                                         "message": "El vehículo está retirado y no se puede usar."}) from error
+    except Conflict as error:
+        raise HTTPException(409, detail={"code": error.code, "message": CONFLICTS[error.code]}) from error
     if vehicle is None:
         raise HTTPException(404, detail={"code": "vehicle_not_found",
                                          "message": f"No existe el vehículo {vehicle_id}."})

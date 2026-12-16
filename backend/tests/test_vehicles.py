@@ -41,9 +41,9 @@ def test_list_returns_all_vehicles_with_schema_fields(client):
     assert response.status_code == 200
     assert response.json() == [
         {"id": 1, "call_sign": "SIM-1", "type": "Autobomba urbana", "status": "available",
-         "base_id": 1, "min_crew": 4, "crew_count": 2, "water_capacity_l": 3500, "fuel_percent": 100},
+         "base_id": 1, "min_crew": 4, "crew_count": 2, "water_capacity_l": 3500, "fuel_percent": 100, "blocked_by": []},
         {"id": 2, "call_sign": "SIM-2", "type": "Vehículo de mando", "status": "out_of_service",
-         "base_id": 2, "min_crew": 1, "crew_count": 0, "water_capacity_l": 0, "fuel_percent": 80},
+         "base_id": 2, "min_crew": 1, "crew_count": 0, "water_capacity_l": 0, "fuel_percent": 80, "blocked_by": []},
     ]
 
 

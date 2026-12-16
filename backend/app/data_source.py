@@ -7,7 +7,7 @@ import csv
 import json
 import os
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
@@ -48,6 +48,18 @@ def _plan_update(current: dict, changes: dict) -> tuple[dict, str | None]:
         flip = "retired"
     elif retired is False and current["retired_at"] is not None:
         flip = "restored"
+    return _changed(current, changes), flip
+
+
+def _plan_close(current: dict, changes: dict) -> tuple[dict, str | None]:
+    """Like _plan_update, for maintenance records: they are closed and reopened, not retired."""
+    changes = dict(changes)
+    closed = changes.pop("closed", None)
+    flip = None
+    if closed is True and current["closed_at"] is None:
+        flip = "closed"
+    elif closed is False and current["closed_at"] is not None:
+        flip = "reopened"
     return _changed(current, changes), flip
 
 
@@ -118,14 +130,22 @@ class CsvSource:
                 "status": row["status"], "retired_at": None}
             for i, row in enumerate(_read_csv(data_dir / "personnel.csv"), 1)
         }
-        self._recount()
         self._equipment: dict[int, dict] = {}  # no CSV: it starts empty, like the database
+        self._maintenance: dict[int, dict] = {}  # same
+        self._recount()
 
     def _recount(self) -> None:
-        """Crew of each vehicle: assigned people in use (retired ones no longer count)."""
+        """Crew of each vehicle (people in use; retired ones no longer count) and what blocks it."""
         crew = Counter(p["vehicle_id"] for p in self._personnel.values() if p["retired_at"] is None)
         for vehicle in self._vehicles.values():
             vehicle["crew_count"] = crew[vehicle["id"]]
+            records = sorted((m for m in self._maintenance.values() if m["vehicle_id"] == vehicle["id"]),
+                             key=lambda m: (m["opened_at"], m["id"]))
+            itv = [m["itv_expiry_date"] for m in records if m["itv_expiry_date"] is not None]
+            vehicle["blocked_by"] = (
+                ["breakdown"] * any(m["kind"] == "breakdown" and m["closed_at"] is None for m in records)
+                + ["itv_expired"] * bool(itv and itv[-1] < date.today())
+            )
 
     def add_user(self, username: str, password: str, *, is_admin: bool = False, active: bool = True,
                  first_name: str = "Prueba", last_name: str = "Simulada") -> dict:
@@ -205,6 +225,7 @@ class CsvSource:
         return [dict(b) for b in self._bases if include_retired or b["retired_at"] is None]
 
     def list_vehicles(self, status: str | None = None, include_retired: bool = False) -> list[dict]:
+        self._recount()  # the ITV may have expired since the last change
         return [dict(v) for v in self._vehicles.values()
                 if (status is None or v["status"] == status) and (include_retired or v["retired_at"] is None)]
 
@@ -246,6 +267,7 @@ class CsvSource:
         vehicle = {**fields, "id": len(self._vehicles) + 1, "status": "available", "crew_count": 0,
                    "retired_at": None}
         self._vehicles[vehicle["id"]] = vehicle
+        self._recount()
         self.log(actor, "vehicle.created", "vehicle", vehicle["id"])
         return dict(vehicle)
 
@@ -304,6 +326,31 @@ class CsvSource:
         self._recount()
         return saved
 
+    def list_maintenance(self) -> list[dict]:
+        return [dict(m) for m in self._maintenance.values()]
+
+    def create_maintenance(self, fields: dict, actor: str) -> dict:
+        record = {"notes": None, "next_check_date": None, "itv_expiry_date": None, **fields,
+                  "id": len(self._maintenance) + 1, "opened_at": datetime.now(timezone.utc), "closed_at": None}
+        self._maintenance[record["id"]] = record
+        self.log(actor, "maintenance.created", "maintenance", record["id"])
+        self._recount()
+        return dict(record)
+
+    def update_maintenance(self, record_id: int, changes: dict, actor: str) -> dict | None:
+        record = self._maintenance.get(record_id)
+        if record is None:
+            return None
+        fields, flip = _plan_close(record, changes)
+        if fields:
+            record.update(fields)
+            self.log(actor, "maintenance.updated", "maintenance", record_id, details=fields)
+        if flip:
+            record["closed_at"] = datetime.now(timezone.utc) if flip == "closed" else None
+            self.log(actor, f"maintenance.{flip}", "maintenance", record_id)
+        self._recount()
+        return dict(record)
+
     @staticmethod
     def _with_minimum(item: dict) -> dict:
         return {**item, "below_minimum": item["available_quantity"] < item["min_recommended"]}
@@ -336,6 +383,9 @@ class CsvSource:
             return None
         if vehicle["retired_at"] is not None:
             raise Conflict("vehicle_retired")
+        self._recount()
+        if status == "en_route" and vehicle["blocked_by"]:
+            raise Conflict("vehicle_blocked")
         details = _status_details(vehicle["status"], status, municipality_code)
         vehicle["status"] = status
         self.log(actor, "vehicle.status_changed", "vehicle", vehicle_id, reason, details)
@@ -372,9 +422,23 @@ _POINT = "extensions.st_setsrid(extensions.st_makepoint(%(lon)s, %(lat)s), 4326)
 _VEHICLE_SELECT = """
     SELECT v.id, v.call_sign, v.type, v.status, v.base_id, v.min_crew,
            (SELECT count(*) FROM personnel p WHERE p.vehicle_id = v.id AND p.retired_at IS NULL)::int AS crew_count,
-           v.water_capacity_l, v.fuel_percent, v.retired_at
+           v.water_capacity_l, v.fuel_percent, v.retired_at,
+           array_remove(ARRAY[
+               CASE WHEN EXISTS (SELECT 1 FROM maintenance_records m WHERE m.vehicle_id = v.id
+                                 AND m.kind = 'breakdown' AND m.closed_at IS NULL) THEN 'breakdown' END,
+               -- shortcut: current_date is the database's (UTC) day, so the ITV ends at 01:00 Spanish time;
+               -- use (now() AT TIME ZONE 'Europe/Madrid')::date if that hour matters
+               CASE WHEN (SELECT m.itv_expiry_date FROM maintenance_records m
+                          WHERE m.vehicle_id = v.id AND m.itv_expiry_date IS NOT NULL
+                          ORDER BY m.opened_at DESC, m.id DESC LIMIT 1) < current_date THEN 'itv_expired' END
+           ], NULL) AS blocked_by
     FROM vehicles v
 """
+
+_MAINTENANCE_SELECT = (
+    "SELECT id, vehicle_id, kind, opened_at, closed_at, next_check_date, itv_expiry_date, notes"
+    " FROM maintenance_records"
+)
 
 
 class DbSource:
@@ -554,6 +618,38 @@ class DbSource:
         except psycopg.errors.UniqueViolation as error:
             raise Conflict(_taken(error)) from error
 
+    def list_maintenance(self) -> list[dict]:
+        with self._connect() as conn:
+            return conn.execute(_MAINTENANCE_SELECT + " ORDER BY id").fetchall()
+
+    def create_maintenance(self, fields: dict, actor: str) -> dict:
+        with self._connect() as conn:
+            record_id = conn.execute(
+                "INSERT INTO maintenance_records (vehicle_id, kind, notes, next_check_date, itv_expiry_date)"
+                " VALUES (%(vehicle_id)s, %(kind)s, %(notes)s, %(next_check_date)s, %(itv_expiry_date)s)"
+                " RETURNING id", {"notes": None, "next_check_date": None, "itv_expiry_date": None, **fields},
+            ).fetchone()["id"]
+            self._log(conn, actor, "maintenance.created", "maintenance", record_id)
+            return conn.execute(_MAINTENANCE_SELECT + " WHERE id = %s", (record_id,)).fetchone()
+
+    def update_maintenance(self, record_id: int, changes: dict, actor: str) -> dict | None:
+        with self._connect() as conn:
+            record = conn.execute(_MAINTENANCE_SELECT + " WHERE id = %s FOR UPDATE", (record_id,)).fetchone()
+            if record is None:
+                return None
+            fields, flip = _plan_close(record, changes)
+            sets = [sql.SQL("{} = %s").format(sql.Identifier(k)) for k in fields]
+            if flip:
+                sets.append(sql.SQL("closed_at = " + ("now()" if flip == "closed" else "NULL")))
+            if sets:
+                conn.execute(sql.SQL("UPDATE maintenance_records SET {} WHERE id = %s").format(sql.SQL(", ").join(sets)),
+                             [*fields.values(), record_id])
+            if fields:
+                self._log(conn, actor, "maintenance.updated", "maintenance", record_id, details=fields)
+            if flip:
+                self._log(conn, actor, f"maintenance.{flip}", "maintenance", record_id)
+            return conn.execute(_MAINTENANCE_SELECT + " WHERE id = %s", (record_id,)).fetchone()
+
     def list_equipment(self) -> list[dict]:
         with self._connect() as conn:
             return conn.execute(_EQUIPMENT_SELECT + " ORDER BY id").fetchall()
@@ -669,6 +765,9 @@ class DbSource:
                 return None
             if old["retired_at"] is not None:
                 raise Conflict("vehicle_retired")
+            if status == "en_route" and conn.execute(_VEHICLE_SELECT + " WHERE v.id = %s",
+                                                     (vehicle_id,)).fetchone()["blocked_by"]:
+                raise Conflict("vehicle_blocked")
             conn.execute("UPDATE vehicles SET status = %s WHERE id = %s", (status, vehicle_id))
             self._log(conn, actor, "vehicle.status_changed", "vehicle", vehicle_id, reason,
                       _status_details(old["status"], status, municipality_code))

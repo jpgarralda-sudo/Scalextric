@@ -393,3 +393,4 @@ main:has(.admin) { max-width: 1100px; }
 .admin .row-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
 .admin .row-actions button { margin-top: 0; }
 .admin tr[data-retired] td { color: var(--color-muted); background: #f4f6f5; }
+.fleet .blocked { color: #a3261b; font-weight: 600; }
