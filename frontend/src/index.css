@@ -183,3 +183,114 @@ main:has(.map) { max-width: 1100px; }
 }
 
 .map-summary { margin: 0.6rem 0 1.5rem; color: var(--color-muted); }
+
+/* Vehicle list: text always states the state, color only reinforces it */
+main:has(.fleet) { max-width: 900px; }
+.fleet { margin-bottom: 2rem; }
+.fleet h2 { margin: 0; font-size: 1.25rem; }
+.fleet h3 { margin: 1.25rem 0 0.4rem; font-size: 1rem; }
+
+.fleet-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.fleet-bar p { margin: 0.35rem 0; }
+.fleet-bar label { display: flex; align-items: center; gap: 0.4rem; }
+.fleet input { accent-color: var(--color-primary); }
+
+.fleet ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.fleet li {
+  display: grid;
+  grid-template-columns: 1fr auto 11rem;
+  grid-template-areas:
+    'name crew status'
+    'data data status';
+  align-items: center;
+  gap: 0.15rem 1rem;
+  padding: 0.75rem 1rem;
+  border-left: 5px solid #2f8f5b;
+  transition: border-color 0.25s ease;
+}
+
+.fleet li + li { border-top: 1px solid var(--color-line); }
+.fleet li[data-status='en_route'],
+.fleet li[data-status='returning'] { border-left-color: var(--color-accent); }
+.fleet li[data-status='on_scene'] { border-left-color: #c2452d; }
+.fleet li[data-status='out_of_service'] { border-left-color: #8a9693; }
+
+.fleet-name { grid-area: name; display: flex; flex-wrap: wrap; column-gap: 0.6rem; }
+.fleet-data { grid-area: data; color: var(--color-muted); font-size: 0.875rem; }
+
+.crew {
+  grid-area: crew;
+  justify-self: end;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.crew[data-crew='full'] { background: #dcefe3; }
+.crew[data-crew='partial'] { background: #fdeeb8; }
+.crew[data-crew='empty'] { background: #e7ecea; color: var(--color-muted); }
+
+.fleet select {
+  grid-area: status;
+  width: 100%;
+  padding: 0.45rem;
+  font: inherit;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: inherit;
+}
+
+.fleet select:focus-visible,
+.fleet input:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+
+.fleet-note { color: var(--color-muted); font-size: 0.875rem; }
+
+@media (max-width: 560px) {
+  .fleet li {
+    grid-template-columns: 1fr;
+    grid-template-areas: 'name' 'crew' 'data' 'status';
+    gap: 0.35rem;
+  }
+  .crew { justify-self: start; }
+}
+
+/* Dispatch row under each vehicle */
+.fleet .assignment,
+.fleet .dispatch,
+.fleet li > .send { grid-column: 1 / -1; margin: 0.35rem 0 0; }
+.fleet li > .send { justify-self: start; }
+.fleet .assignment { font-size: 0.9rem; }
+.dispatch { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.fleet .dispatch select { grid-area: auto; width: auto; flex: 1 1 12rem; }
+
+.fleet button {
+  padding: 0.4rem 0.9rem;
+  font: inherit;
+  font-size: 0.9rem;
+  border: 1px solid var(--color-primary);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.fleet button.send { background: var(--color-primary); color: #fff; }
+.fleet button:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
