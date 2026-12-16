@@ -16,3 +16,6 @@ __pycache__/
 
 # Geocoder response cache (regenerable)
 data/.cartociudad_cache.json
+
+# Raw downloads (large, re-downloadable from CNIG)
+data/raw/
