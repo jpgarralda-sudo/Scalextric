@@ -82,3 +82,12 @@ def test_nothing_is_logged_without_a_session(source):
     TestClient(app).post("/api/auth/logout")
 
     assert source.audit == []
+
+
+@pytest.mark.parametrize("body", [
+    {"status": "en_route", "reason": "x" * 501},
+    {"status": "en_route", "municipality_code": "4" * 6},
+])
+def test_overlong_reason_or_code_is_422_and_not_logged(client, source, body):
+    assert client.patch("/api/vehicles/1", json=body).status_code == 422
+    assert source.audit == []

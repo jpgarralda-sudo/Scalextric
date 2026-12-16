@@ -6,6 +6,7 @@ so logging out or deactivating a user cuts access at once.
 
 import hashlib
 import secrets
+import threading
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
@@ -19,6 +20,10 @@ COOKIE = "session"
 SESSION_SECONDS = 8 * 3600  # one shift
 MAX_FAILED_LOGINS = 5  # per username, within LOCK_WINDOW; then that username waits LOCK_WINDOW
 LOCK_WINDOW = timedelta(minutes=15)
+# Attempts on the same username run one at a time, so a burst cannot all read "4 failures" at once.
+# shortcut: these locks live in this process, so they only hold with a single uvicorn worker;
+# with several workers, do the count and the write in one database transaction (advisory lock).
+_LOGIN_LOCKS = [threading.Lock() for _ in range(64)]
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -60,29 +65,30 @@ def require_admin(user=Depends(current_user)) -> dict:
 
 @router.post("/login", response_model=User)
 def login(credentials: Credentials, request: Request, response: Response, source=Depends(get_source)):
-    # Checked before the password, for existing and unknown usernames alike
-    since = datetime.now(timezone.utc) - LOCK_WINDOW
-    if source.failed_logins_since(credentials.username, since) >= MAX_FAILED_LOGINS:
-        source.log(credentials.username, "auth.login_blocked", "user")  # not a failure: the lock does not grow
-        raise HTTPException(429, detail={"code": "too_many_attempts", "message":
-                                         "Demasiados intentos fallidos. Espera 15 minutos y vuelve a probar."})
-    user = source.find_user(credentials.username)
-    # Always run scrypt, so a missing user answers as slowly as a wrong password
-    valid = verify_password(credentials.password, user["password_hash"] if user else None)
-    if not (valid and user["active"]):
-        source.log(credentials.username, "auth.login_failed", "user")
-        raise HTTPException(401, detail={"code": "invalid_credentials",
-                                         "message": "Usuario o contraseña incorrectos."})
-    old = request.cookies.get(COOKIE)
-    if old:  # a new login replaces the session this browser already had
-        source.delete_session(hash_token(old))
-    token = secrets.token_urlsafe(32)
-    expires_at = datetime.now(timezone.utc) + timedelta(seconds=SESSION_SECONDS)
-    source.create_session(user["id"], hash_token(token), expires_at)
-    source.log(user["username"], "auth.login", "user", user["id"])
-    response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, path="/", httponly=True,
-                        samesite="strict", secure=request.url.scheme == "https")
-    return user
+    with _LOGIN_LOCKS[hash(credentials.username) % len(_LOGIN_LOCKS)]:
+        # Checked before the password, for existing and unknown usernames alike
+        since = datetime.now(timezone.utc) - LOCK_WINDOW
+        if source.failed_logins_since(credentials.username, since) >= MAX_FAILED_LOGINS:
+            source.log(credentials.username, "auth.login_blocked", "user")  # not a failure: the lock does not grow
+            raise HTTPException(429, detail={"code": "too_many_attempts", "message":
+                                             "Demasiados intentos fallidos. Espera 15 minutos y vuelve a probar."})
+        user = source.find_user(credentials.username)
+        # Always run scrypt, so a missing user answers as slowly as a wrong password
+        valid = verify_password(credentials.password, user["password_hash"] if user else None)
+        if not (valid and user["active"]):
+            source.log(credentials.username, "auth.login_failed", "user")
+            raise HTTPException(401, detail={"code": "invalid_credentials",
+                                             "message": "Usuario o contraseña incorrectos."})
+        old = request.cookies.get(COOKIE)
+        if old:  # a new login replaces the session this browser already had
+            source.delete_session(hash_token(old))
+        token = secrets.token_urlsafe(32)
+        expires_at = datetime.now(timezone.utc) + timedelta(seconds=SESSION_SECONDS)
+        source.create_session(user["id"], hash_token(token), expires_at)
+        source.log(user["username"], "auth.login", "user", user["id"])
+        response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, path="/", httponly=True,
+                            samesite="strict", secure=request.url.scheme == "https")
+        return user
 
 
 @router.post("/logout", status_code=204)

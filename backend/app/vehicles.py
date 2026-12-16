@@ -1,9 +1,9 @@
 """Vehicle inventory routes (T14). assignable/blocked_reason come with T19 and T20."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.auth import current_user
 from app.data_source import get_source
@@ -30,8 +30,9 @@ class StatusChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: Status
-    reason: str | None = None  # the author is the session user (auth.current_user)
-    municipality_code: str | None = None  # where a dispatched vehicle goes; kept in audit_log
+    # The author is the session user (auth.current_user). Bounded: both end up in audit_log
+    reason: Annotated[str, StringConstraints(max_length=500)] | None = None
+    municipality_code: Annotated[str, StringConstraints(max_length=5)] | None = None  # where a dispatch goes
 
 
 @router.get("", response_model=list[Vehicle])

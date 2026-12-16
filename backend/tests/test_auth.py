@@ -177,3 +177,13 @@ def test_unknown_usernames_are_blocked_the_same_way(client):
     fail(client, 5, username="NADIE")
 
     assert login(client, username="NADIE").status_code == 429
+
+
+def test_a_burst_of_parallel_attempts_still_tries_only_five_passwords(client, source):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        codes = list(pool.map(lambda _: login(client, password="mala").status_code, range(10)))
+
+    assert sorted(codes) == [401] * 5 + [429] * 5
+    assert sum(e["action"] == "auth.login_failed" for e in source.audit) == 5
