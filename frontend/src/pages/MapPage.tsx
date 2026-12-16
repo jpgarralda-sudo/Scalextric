@@ -16,7 +16,7 @@ export function MapPage() {
       <p className="lead">Qué está pasando sobre el terreno.</p>
       <JilocaMap />
       <p className="map-summary">
-        {municipalities.length} municipios del Jiloca. Pasa el ratón o toca un punto para ver su nombre.
+        {municipalities.length} municipios del Jiloca. En amarillo, las bases (posición aproximada). Pasa el ratón o toca un punto para ver su nombre.
       </p>
       <SectionList sections={SECTIONS} />
     </>

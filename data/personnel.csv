@@ -1,0 +1,16 @@
+call_sign,role,shift,base,vehicle,on_duty_since,status
+SIM-P01,Mando,A,Parque de bomberos de Teruel,SIM-TE-MAN,,available
+SIM-P02,Bombero,A,Parque de bomberos de Teruel,SIM-TE-BUL,,available
+SIM-P03,Bombero,A,Parque de bomberos de Teruel,SIM-TE-BUL,,available
+SIM-P04,Bombero,A,Parque de bomberos de Teruel,SIM-TE-BUL,,available
+SIM-P05,Bombero,A,Parque de bomberos de Teruel,SIM-TE-BUL,,available
+SIM-P06,Mando,A,Parque de bomberos de Calamocha,SIM-CA-MAN,,available
+SIM-P07,Bombero,A,Parque de bomberos de Calamocha,SIM-CA-BUP,,available
+SIM-P08,Bombero,A,Parque de bomberos de Calamocha,SIM-CA-BUP,,available
+SIM-P09,Bombero,A,Parque de bomberos de Calamocha,SIM-CA-BUP,,available
+SIM-P10,Agente de protección de la naturaleza,A,Base helitransportada de Calamocha (Lechago),SIM-LE-HEL,,available
+SIM-P11,Bombero forestal,A,Base helitransportada de Calamocha (Lechago),SIM-LE-HEL,,available
+SIM-P12,Bombero forestal,A,Base helitransportada de Calamocha (Lechago),SIM-LE-HEL,,available
+SIM-P13,Bombero forestal,A,Base helitransportada de Calamocha (Lechago),SIM-LE-HEL,,available
+SIM-P14,Bombero forestal,A,Base helitransportada de Calamocha (Lechago),SIM-LE-HEL,,available
+SIM-P15,Bombero forestal,A,Base helitransportada de Calamocha (Lechago),SIM-LE-HEL,,available

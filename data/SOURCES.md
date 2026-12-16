@@ -6,6 +6,9 @@
 | `gazetteer.csv` (`municipality`, `locality`) | 58 entidades singulares de población | Igual que la fila anterior | Igual que la fila anterior |
 | `gazetteer.csv` (`place`, `hermitage`) | 1.319 parajes y 81 ermitas | Nomenclátor Geográfico Básico de España (NGBE), IGN, vía `api-features.ign.es/collections/namedplace` | CC BY 4.0, «CC BY 4.0 ign.es» (declarado en el servicio WFS del NGBE) |
 | `roads.geojson` | 51 carreteras con matrícula, recortadas a la comarca | IGR Redes de Transporte (IGR-RT) 2026, CNIG, provincia de Teruel, `red_viaria.gpkg` | Licencia compatible con CC BY 4.0 (Orden FOM/2807/2015). Atribución: «IGR-RT 2026 CC-BY 4.0 scne.es». Pendiente: la fórmula para obras derivadas, porque el fichero está recortado y simplificado |
+| `bases.csv` | 3 bases reales, con posición aproximada | Directorio de la DPT, noticia sobre la base INFOAR, CartoCiudad y `gazetteer.csv` | Atribución y licencia: pendiente de confirmar |
+| `vehicles.csv` | 12 vehículos con indicativo ficticio `SIM-` | Tipos por parque: BOP de Teruel n.º 82, 6 de mayo de 2025. Cisterna y helicóptero: ver columna `source` | Datos sueltos citados. `min_crew` y casi toda el agua son inventados (ver `notes`) |
+| `personnel.csv` | 15 personas ficticias | Inventado. Solo el número de personas de guardia por base sigue las fuentes anteriores | No aplica |
 
 Cada fila o elemento lleva su propia fuente (`source`) y la fecha de consulta (`retrieved_at`).
 

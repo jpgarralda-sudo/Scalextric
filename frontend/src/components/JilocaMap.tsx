@@ -1,6 +1,7 @@
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useEffect, useRef } from 'react'
+import { bases } from '../data/bases'
 import { municipalities } from '../data/municipalities'
 
 // IGN base map (WMTS service, no API key). The attribution is mandatory.
@@ -29,8 +30,21 @@ export function JilocaMap() {
         .addTo(map)
     }
 
+    // Bases are drawn last so they stay above the town dots
+    for (const base of bases) {
+      L.circleMarker([base.lat, base.lon], {
+        radius: 9,
+        color: '#17403a',
+        weight: 3,
+        fillColor: '#f6c026',
+        fillOpacity: 1,
+      })
+        .bindTooltip(base.name, { direction: 'top' })
+        .addTo(map)
+    }
+
     map.fitBounds(
-      L.latLngBounds(municipalities.map((town) => [town.lat, town.lon])),
+      L.latLngBounds([...municipalities, ...bases].map((point) => [point.lat, point.lon])),
       { padding: [24, 24] },
     )
 
@@ -45,7 +59,7 @@ export function JilocaMap() {
       ref={containerRef}
       className="map"
       role="region"
-      aria-label="Mapa de los municipios de la comarca del Jiloca"
+      aria-label="Mapa de los municipios del Jiloca y de las bases de emergencia"
     />
   )
 }

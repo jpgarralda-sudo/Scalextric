@@ -1,0 +1,4 @@
+name,municipality_code,lat,lon,source,retrieved_at,notes
+Parque de bomberos de Teruel,,40.362123,-1.152202,https://www.dpteruel.es/DPTweb/directorio-dpt/ | https://www.cartociudad.es/geocoder/api/geocoder/candidates?q=Poligono%20La%20Paz%2C%20Teruel,2026-12-16,"Toponym 'Poligono Industrial La Paz' (BTN_275302), not the exact building. Outside the Jiloca: no municipality_code"
+Parque de bomberos de Calamocha,44050,40.913903,-1.295167,https://www.dpteruel.es/DPTweb/directorio-dpt/ | data/gazetteer.csv,2026-12-16,"Approximate: town point of Calamocha, not the exact building"
+Base helitransportada de Calamocha (Lechago),44050,40.957859,-1.273755,https://www.aragondigital.es/articulo/teruel/infoar-moderniza-calamocha-estrenan-nuevo-helipuerto-forestal/20260224122135968795.html | data/gazetteer.csv,2026-12-16,"Approximate: village point of Lechago, not the helipad"
