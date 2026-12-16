@@ -7,6 +7,7 @@ import {
   setVehicleStatus,
   useAssignments,
   useVehicles,
+  useVehiclesError,
 } from '../data/vehicles'
 import type { ResourceStatus, Vehicle } from '../types/inventory'
 
@@ -74,6 +75,7 @@ function Dispatch({ vehicle }: { vehicle: Vehicle }) {
 export function VehicleList() {
   const vehicles = useVehicles()
   const assignments = useAssignments()
+  const error = useVehiclesError()
   const [onlyFree, setOnlyFree] = useState(false)
 
   const freeCount = vehicles.filter(isFree).length
@@ -82,6 +84,11 @@ export function VehicleList() {
   return (
     <section className="fleet" aria-labelledby="fleet-title">
       <h2 id="fleet-title">Vehículos</h2>
+      {error && (
+        <p className="fleet-error" role="alert">
+          {error}
+        </p>
+      )}
       <div className="fleet-bar">
         <p aria-live="polite">
           <strong>{freeCount}</strong> de {vehicles.length} libres con dotación completa
@@ -158,8 +165,8 @@ export function VehicleList() {
       })}
 
       <p className="fleet-note">
-        Datos simulados. Los cambios se pierden al recargar la página. Todavía no se comprueban
-        averías ni ITV.
+        Datos simulados. Todavía no se comprueban averías ni ITV. El destino del envío se pierde
+        al recargar la página.
       </p>
     </section>
   )

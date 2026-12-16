@@ -79,4 +79,11 @@ pytest                          # tests
 uvicorn app.main:app --reload --port 8001   # servidor en http://127.0.0.1:8001 (salud: /health); el 8000 lo reserva Windows
 ```
 
-Frontend: pendiente. Cuando exista, anota aquí cómo arrancarlo y probarlo.
+Frontend (desde `frontend/`, con el backend en marcha en el 8001; Vite reenvía `/api` a él):
+
+```bash
+npm install
+npm run dev      # web en http://localhost:5173
+npm run build    # comprueba tipos y compila
+npm run lint
+```

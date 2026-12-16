@@ -1,40 +1,35 @@
-// Temporary source for the vehicle screen: the CSV files in data/.
-// Replace with GET and PATCH /api/vehicles once T14 is done
+// Vehicles come from GET and PATCH /api/vehicles; bases and municipalities are fixed data in data/.
+// Assignments (the destination) stay in memory until incidents exist (T30)
 import { useSyncExternalStore } from 'react'
 import basesCsv from '../../../data/bases.csv?raw'
 import municipalitiesCsv from '../../../data/municipalities.csv?raw'
-import personnelCsv from '../../../data/personnel.csv?raw'
-import vehiclesCsv from '../../../data/vehicles.csv?raw'
 import type { Assignment, Base, Municipality, ResourceStatus, Vehicle } from '../types/inventory'
 import { parseCsv } from './csv'
 
-// Ids are local to the screen; the database assigns its own
+// Ids follow the row order of bases.csv, the order load_db.py inserts them in
 export const bases: Base[] = parseCsv(basesCsv).map((row, i) => ({ id: i + 1, name: row.name }))
 
 export const municipalities: Municipality[] = parseCsv(municipalitiesCsv)
   .map((row) => ({ ine_code: row.ine_code, name: row.name }))
   .sort((a, b) => a.name.localeCompare(b.name, 'es'))
 
-const personnel = parseCsv(personnelCsv)
-
 // Fictitious operator, until there is a login
 const ACTOR = 'OP-01'
 
 let assignments: Assignment[] = []
 
-let vehicles: Vehicle[] = parseCsv(vehiclesCsv).map((row, i) => ({
-  id: i + 1,
-  call_sign: row.call_sign,
-  type: row.type,
-  status: row.status as ResourceStatus,
-  base_id: bases.find((base) => base.name === row.base)!.id,
-  min_crew: Number(row.min_crew),
-  crew_count: personnel.filter(
-    (person) => person.vehicle === row.call_sign && person.status !== 'out_of_service',
-  ).length,
-  water_capacity_l: Number(row.water_capacity_l),
-  fuel_percent: Number(row.fuel_percent),
-}))
+let vehicles: Vehicle[] = []
+let error: string | null = null
+
+const OFFLINE = 'No se puede conectar con el servidor.'
+
+// Error shape of the API: { detail: { code, message } } (docs/api-contract.md)
+async function errorMessage(response: Response) {
+  const body = await response.json().catch(() => null)
+  if (body?.detail?.message) return body.detail.message
+  // 502-504: the Vite proxy is up but the backend is not
+  return response.status >= 502 ? OFFLINE : `Error del servidor (${response.status}).`
+}
 
 const listeners = new Set<() => void>()
 
@@ -49,13 +44,40 @@ function emit() {
   listeners.forEach((listener) => listener())
 }
 
-function updateStatus(id: number, status: ResourceStatus) {
-  vehicles = vehicles.map((vehicle) => (vehicle.id === id ? { ...vehicle, status } : vehicle))
+async function loadVehicles() {
+  try {
+    const response = await fetch('/api/vehicles')
+    if (response.ok) vehicles = await response.json()
+    else error = await errorMessage(response)
+  } catch {
+    error = OFFLINE
+  }
+  emit()
 }
 
-// State is kept outside the page so changes survive switching tabs (not a reload)
-export function setVehicleStatus(id: number, status: ResourceStatus) {
-  updateStatus(id, status)
+loadVehicles()
+
+// The screen changes only after the server has saved the new status
+export async function setVehicleStatus(id: number, status: ResourceStatus): Promise<boolean> {
+  try {
+    const response = await fetch(`/api/vehicles/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status, actor: ACTOR }),
+    })
+    if (!response.ok) {
+      error = await errorMessage(response)
+      emit()
+      return false
+    }
+    const saved: Vehicle = await response.json()
+    vehicles = vehicles.map((vehicle) => (vehicle.id === id ? saved : vehicle))
+    error = null
+  } catch {
+    error = OFFLINE
+    emit()
+    return false
+  }
   // Back at base or out of service: the vehicle no longer works on an emergency
   if (status === 'available' || status === 'out_of_service') {
     const now = new Date().toISOString()
@@ -64,15 +86,17 @@ export function setVehicleStatus(id: number, status: ResourceStatus) {
     )
   }
   emit()
+  return true
 }
 
 export const isFree = (vehicle: Vehicle) =>
   vehicle.status === 'available' && vehicle.crew_count >= vehicle.min_crew
 
 // Only a person triggers this. The API must enforce the same rule (T20)
-export function sendVehicle(id: number, municipalityCode: string) {
+export async function sendVehicle(id: number, municipalityCode: string) {
   const vehicle = vehicles.find((item) => item.id === id)
   if (!vehicle || !isFree(vehicle)) return
+  if (!(await setVehicleStatus(id, 'en_route'))) return
 
   assignments = [
     ...assignments,
@@ -85,12 +109,15 @@ export function sendVehicle(id: number, municipalityCode: string) {
       released_at: null,
     },
   ]
-  updateStatus(id, 'en_route')
   emit()
 }
 
 export function useVehicles() {
   return useSyncExternalStore(subscribe, () => vehicles)
+}
+
+export function useVehiclesError() {
+  return useSyncExternalStore(subscribe, () => error)
 }
 
 export function useAssignments() {
