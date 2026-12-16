@@ -1,8 +1,7 @@
 import { useState } from 'react'
+import { useReference } from '../data/reference'
 import {
-  bases,
   isFree,
-  municipalities,
   sendVehicle,
   setVehicleStatus,
   useAssignments,
@@ -30,6 +29,7 @@ function crewState(vehicle: Vehicle) {
 function Dispatch({ vehicle }: { vehicle: Vehicle }) {
   const [open, setOpen] = useState(false)
   const [destination, setDestination] = useState('')
+  const { municipalities } = useReference()
 
   if (!open) {
     return (
@@ -78,6 +78,7 @@ export function VehicleList() {
   const assignments = useAssignments()
   const error = useVehiclesError()
   const pending = usePendingVehicles()
+  const { bases, municipalities } = useReference()
   const [onlyFree, setOnlyFree] = useState(false)
 
   const freeCount = vehicles.filter(isFree).length

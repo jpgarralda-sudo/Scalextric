@@ -1,17 +1,8 @@
-// Vehicles come from GET and PATCH /api/vehicles; bases and municipalities are fixed data in data/.
+// Vehicles come from GET and PATCH /api/vehicles.
 // Assignments (the destination) stay in memory until incidents exist (T30)
 import { useSyncExternalStore } from 'react'
-import basesCsv from '../../../data/bases.csv?raw'
-import municipalitiesCsv from '../../../data/municipalities.csv?raw'
-import type { Assignment, Base, Municipality, ResourceStatus, Vehicle } from '../types/inventory'
-import { parseCsv } from './csv'
-
-// Ids follow the row order of bases.csv, the order load_db.py inserts them in
-export const bases: Base[] = parseCsv(basesCsv).map((row, i) => ({ id: i + 1, name: row.name }))
-
-export const municipalities: Municipality[] = parseCsv(municipalitiesCsv)
-  .map((row) => ({ ine_code: row.ine_code, name: row.name }))
-  .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+import type { Assignment, ResourceStatus, Vehicle } from '../types/inventory'
+import { errorMessage, OFFLINE } from './api'
 
 // Fictitious operator, until there is a login
 const ACTOR = 'OP-01'
@@ -23,15 +14,6 @@ let error: string | null = null
 // Vehicles waiting for the server; their controls are locked so answers cannot cross
 let pending: ReadonlySet<number> = new Set()
 
-const OFFLINE = 'No se puede conectar con el servidor.'
-
-// Error shape of the API: { detail: { code, message } } (docs/api-contract.md)
-async function errorMessage(response: Response) {
-  const body = await response.json().catch(() => null)
-  if (body?.detail?.message) return body.detail.message
-  // 502-504: the Vite proxy is up but the backend is not
-  return response.status >= 502 ? OFFLINE : `Error del servidor (${response.status}).`
-}
 
 const listeners = new Set<() => void>()
 

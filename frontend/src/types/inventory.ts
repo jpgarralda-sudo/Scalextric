@@ -7,9 +7,13 @@ export type ResourceStatus =
   | 'returning'
   | 'out_of_service'
 
+// GET /api/bases. municipality_code is null for bases outside the Jiloca
 export type Base = {
   id: number
   name: string
+  municipality_code: string | null
+  lat: number
+  lon: number
 }
 
 // GET /api/vehicles. `assignable` and `blocked_reason` are left out on purpose:
@@ -26,9 +30,12 @@ export type Vehicle = {
   fuel_percent: number
 }
 
+// GET /api/municipalities
 export type Municipality = {
   ine_code: string
   name: string
+  lat: number
+  lon: number
 }
 
 // Mirrors the `assignments` table. The table points to an incident; until

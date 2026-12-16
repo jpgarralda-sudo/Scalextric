@@ -3,7 +3,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app import vehicles
+from app import reference, vehicles
 
 app = FastAPI(title="Scalextric API (SIMULATION)")
 
@@ -11,6 +11,7 @@ app = FastAPI(title="Scalextric API (SIMULATION)")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
                    allow_methods=["*"], allow_headers=["*"])
 
+app.include_router(reference.router)
 app.include_router(vehicles.router)
 
 

@@ -1,6 +1,6 @@
 import { JilocaMap } from '../components/JilocaMap'
 import { SectionList, type Section } from '../components/SectionList'
-import { municipalities } from '../data/municipalities'
+import { useReference } from '../data/reference'
 
 const SECTIONS: Section[] = [
   { icon: 'phone', title: 'Llamadas', description: 'Avisos recibidos y desde dónde se hacen.' },
@@ -10,10 +10,16 @@ const SECTIONS: Section[] = [
 ]
 
 export function MapPage() {
+  const { municipalities, error } = useReference()
   return (
     <>
       <h1>Mapa</h1>
       <p className="lead">Qué está pasando sobre el terreno.</p>
+      {error && (
+        <p className="fleet-error" role="alert">
+          {error}
+        </p>
+      )}
       <JilocaMap />
       <p className="map-summary">
         {municipalities.length} municipios del Jiloca. En amarillo, las bases (posición aproximada). Pasa el ratón o toca un punto para ver su nombre.

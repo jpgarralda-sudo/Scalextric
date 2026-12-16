@@ -30,7 +30,13 @@ class CsvSource:
     """
 
     def __init__(self, data_dir: Path = DATA_DIR):
-        base_ids = {row["name"]: i for i, row in enumerate(_read_csv(data_dir / "bases.csv"), 1)}
+        self._data_dir = data_dir
+        self._bases = [
+            {"id": i, "name": row["name"], "municipality_code": row["municipality_code"] or None,
+             "lat": float(row["lat"]), "lon": float(row["lon"])}
+            for i, row in enumerate(_read_csv(data_dir / "bases.csv"), 1)
+        ]
+        base_ids = {base["name"]: base["id"] for base in self._bases}
         crew = Counter(row["vehicle"] for row in _read_csv(data_dir / "personnel.csv") if row["vehicle"])
         self._vehicles = {}
         for i, row in enumerate(_read_csv(data_dir / "vehicles.csv"), 1):
@@ -48,6 +54,13 @@ class CsvSource:
                 "fuel_percent": int(row["fuel_percent"]),
             }
 
+    def list_municipalities(self) -> list[dict]:
+        return [{"ine_code": row["ine_code"], "name": row["name"], "lat": float(row["lat"]), "lon": float(row["lon"])}
+                for row in _read_csv(self._data_dir / "municipalities.csv")]
+
+    def list_bases(self) -> list[dict]:
+        return [dict(base) for base in self._bases]
+
     def list_vehicles(self, status: str | None = None) -> list[dict]:
         return [dict(v) for v in self._vehicles.values() if status is None or v["status"] == status]
 
@@ -58,6 +71,11 @@ class CsvSource:
         vehicle["status"] = status
         return dict(vehicle)
 
+
+_LAT_LON = (
+    "extensions.st_y(location::extensions.geometry) AS lat, "
+    "extensions.st_x(location::extensions.geometry) AS lon"
+)
 
 _VEHICLE_SELECT = """
     SELECT v.id, v.call_sign, v.type, v.status, v.base_id, v.min_crew,
@@ -77,6 +95,18 @@ class DbSource:
         # shortcut: one connection per request, no pool; add psycopg_pool if load grows.
         # prepare_threshold=None keeps it working behind Supabase's poolers.
         return psycopg.connect(self._url, row_factory=dict_row, prepare_threshold=None)
+
+    def list_municipalities(self) -> list[dict]:
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT ine_code, name, " + _LAT_LON + " FROM municipalities ORDER BY ine_code"
+            ).fetchall()
+
+    def list_bases(self) -> list[dict]:
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT id, name, municipality_code, " + _LAT_LON + " FROM bases ORDER BY id"
+            ).fetchall()
 
     def list_vehicles(self, status: str | None = None) -> list[dict]:
         with self._connect() as conn:
