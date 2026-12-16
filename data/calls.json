@@ -1,18 +1,24 @@
 {
   "calls": [
-    {
-      "id": "C01",
-      "time": "17:02:10",
-      "caller_lat": 41.040631,
-      "caller_lon": -1.357882,
-      "text": "Veo humo desde Báguena, hacia el monte."
-    },
-    {
-      "id": "C02",
-      "time": "17:03:40",
-      "caller_lat": 41.040631,
-      "caller_lon": -1.357882,
-      "text": "Me han dicho que han cortado la carretera de Báguena por el fuego."
-    }
+    {"id": "C01", "time": "17:02:10", "caller_lat": 41.040631, "caller_lon": -1.357882, "text": "Veo humo desde Báguena, hacia el este, un poco al sur. Sale de detrás de las huertas."},
+    {"id": "C02", "time": "17:02:45", "caller_lat": 41.040631, "caller_lon": -1.357882, "text": "Huele muchísimo a humo aquí en el pueblo, en Báguena. No veo de dónde viene."},
+    {"id": "C03", "time": "17:03:20", "caller_lat": 41.017879, "caller_lon": -1.337691, "text": "Llamo desde Burbáguena. Hay una columna de humo gris al norte, bastante cerca."},
+    {"id": "C04", "time": "17:04:05", "caller_lat": 41.066151, "caller_lon": -1.386678, "text": "Estoy en San Martín del Río y se ve humo hacia el este, detrás del pueblo. Sube muy deprisa."},
+    {"id": "C05", "time": "17:04:50", "caller_lat": 41.043518, "caller_lon": -1.357178, "text": "Desde la ermita de los Dolores se ve humo mirando al sureste. Cada vez hay más."},
+    {"id": "C06", "time": "17:05:30", "caller_lat": 41.06012, "caller_lon": -1.378601, "text": "Estoy en el paraje de Las Hoyas, el humo está al noreste, muy cerca. Se oye crepitar."},
+    {"id": "C07", "time": "17:06:15", "caller_lat": 41.040631, "caller_lon": -1.357882, "text": "Me han dicho que han cortado la carretera en Báguena por el fuego. ¿Es verdad?"},
+    {"id": "C08", "time": "17:07:00", "caller_lat": 40.737559, "caller_lon": -1.498699, "text": "Desde Ojos Negros veo humo al noreste, por el monte."},
+    {"id": "C09", "time": "17:07:40", "caller_lat": 41.042725, "caller_lon": -1.337891, "text": "Estoy en Los Buitres. Tengo el humo justo al sur y hay gente trabajando en los campos de al lado."},
+    {"id": "C10", "time": "17:08:10", "caller_lat": 41.066151, "caller_lon": -1.386678, "text": "Hay humo en San Martín del Río, se nos está metiendo en casa. Hay personas mayores en la calle."},
+    {"id": "C11", "time": "17:08:55", "caller_lat": 41.025879, "caller_lon": -1.338013, "text": "En La Freilia, hay fuego ahí delante, hacia el norte. Se ven llamas pequeñas."},
+    {"id": "C12", "time": "17:09:30", "caller_lat": 40.73468, "caller_lon": -1.497681, "text": "Se ve humo desde la ermita de San Pascual, pero no sabría decir dónde es."},
+    {"id": "C13", "time": "17:10:05", "caller_lat": 41.074707, "caller_lon": -1.369385, "text": "Llamo desde Valdeguarén, veo una humareda negra mirando al sur."},
+    {"id": "C14", "time": "17:10:50", "caller_lat": 41.033875, "caller_lon": -1.356628, "text": "Desde Los Prados, humo al este. El viento lo trae para aquí."},
+    {"id": "C15", "time": "17:11:25", "caller_lat": 41.017879, "caller_lon": -1.337691, "text": "Oiga, que dice un vecino que la carretera de Báguena está cerrada. No lo he visto yo."},
+    {"id": "C16", "time": "17:12:00", "caller_lat": 40.77166, "caller_lon": -1.507012, "text": "Soy de Pozuel del Campo. Hay humo hacia el sureste, en dirección a Ojos Negros."},
+    {"id": "C17", "time": "17:12:40", "caller_lat": 41.059876, "caller_lon": -1.367493, "text": "En La Dehesa de San Martín, el humo me queda al noroeste. Hay un rebaño cerca."},
+    {"id": "C18", "time": "17:13:15", "caller_lat": 41.040631, "caller_lon": -1.357882, "text": "¡Se está quemando algo en Báguena! ¡Hay mucho humo, vengan ya!"},
+    {"id": "C19", "time": "17:13:55", "caller_lat": 40.738892, "caller_lon": -1.479309, "text": "Estoy en La Viña, en Ojos Negros. Veo el humo al norte, un poco hacia el oeste."},
+    {"id": "C20", "time": "17:14:30", "caller_lat": 41.066151, "caller_lon": -1.386678, "text": "Llamo otra vez desde San Martín. Ya se ven llamas desde las últimas casas."}
   ]
 }
