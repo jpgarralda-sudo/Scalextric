@@ -9,6 +9,8 @@
 | `bases.csv` | 3 bases reales, con posición aproximada | Directorio de la DPT, noticia sobre la base INFOAR, CartoCiudad y `gazetteer.csv` | Atribución y licencia: pendiente de confirmar |
 | `vehicles.csv` | 12 vehículos con indicativo ficticio `SIM-` | Tipos por parque: BOP de Teruel n.º 82, 6 de mayo de 2025. Cisterna y helicóptero: ver columna `source` | Datos sueltos citados. `min_crew` y casi toda el agua son inventados (ver `notes`) |
 | `personnel.csv` | 15 personas ficticias | Inventado. Solo el número de personas de guardia por base sigue las fuentes anteriores | No aplica |
+| `risk_factors.csv` | 58 núcleos: población y mayores de 65 (reales); viviendas y personas en riesgo (simuladas) | IAEST, Nomenclátor de Aragón por comarcas 2025, hoja 25 + `gazetteer.csv`. Viviendas: población / 2,5. En riesgo: mayores de 65 | IAEST: pendiente de confirmar |
+| `wind.json` | Un viento del este a 25 km/h para todo el escenario | Inventado | No aplica |
 
 Cada fila o elemento lleva su propia fuente (`source`) y la fecha de consulta (`retrieved_at`).
 
