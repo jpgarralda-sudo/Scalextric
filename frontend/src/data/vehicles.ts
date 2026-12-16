@@ -20,6 +20,8 @@ let assignments: Assignment[] = []
 
 let vehicles: Vehicle[] = []
 let error: string | null = null
+// Vehicles waiting for the server; their controls are locked so answers cannot cross
+let pending: ReadonlySet<number> = new Set()
 
 const OFFLINE = 'No se puede conectar con el servidor.'
 
@@ -59,6 +61,9 @@ loadVehicles()
 
 // The screen changes only after the server has saved the new status
 export async function setVehicleStatus(id: number, status: ResourceStatus): Promise<boolean> {
+  if (pending.has(id)) return false
+  pending = new Set(pending).add(id)
+  emit()
   try {
     const response = await fetch(`/api/vehicles/${id}`, {
       method: 'PATCH',
@@ -67,7 +72,6 @@ export async function setVehicleStatus(id: number, status: ResourceStatus): Prom
     })
     if (!response.ok) {
       error = await errorMessage(response)
-      emit()
       return false
     }
     const saved: Vehicle = await response.json()
@@ -75,8 +79,10 @@ export async function setVehicleStatus(id: number, status: ResourceStatus): Prom
     error = null
   } catch {
     error = OFFLINE
-    emit()
     return false
+  } finally {
+    pending = new Set([...pending].filter((item) => item !== id))
+    emit()
   }
   // Back at base or out of service: the vehicle no longer works on an emergency
   if (status === 'available' || status === 'out_of_service') {
@@ -114,6 +120,10 @@ export async function sendVehicle(id: number, municipalityCode: string) {
 
 export function useVehicles() {
   return useSyncExternalStore(subscribe, () => vehicles)
+}
+
+export function usePendingVehicles() {
+  return useSyncExternalStore(subscribe, () => pending)
 }
 
 export function useVehiclesError() {

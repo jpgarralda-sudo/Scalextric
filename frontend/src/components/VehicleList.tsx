@@ -6,6 +6,7 @@ import {
   sendVehicle,
   setVehicleStatus,
   useAssignments,
+  usePendingVehicles,
   useVehicles,
   useVehiclesError,
 } from '../data/vehicles'
@@ -76,6 +77,7 @@ export function VehicleList() {
   const vehicles = useVehicles()
   const assignments = useAssignments()
   const error = useVehiclesError()
+  const pending = usePendingVehicles()
   const [onlyFree, setOnlyFree] = useState(false)
 
   const freeCount = vehicles.filter(isFree).length
@@ -136,6 +138,8 @@ export function VehicleList() {
                     <select
                       aria-label={`Estado de ${vehicle.call_sign}`}
                       value={vehicle.status}
+                      disabled={pending.has(vehicle.id)}
+                      aria-busy={pending.has(vehicle.id)}
                       onChange={(event) =>
                         setVehicleStatus(vehicle.id, event.target.value as ResourceStatus)
                       }
@@ -155,7 +159,7 @@ export function VehicleList() {
                         })}
                       </p>
                     )}
-                    {isFree(vehicle) && <Dispatch vehicle={vehicle} />}
+                    {isFree(vehicle) && !pending.has(vehicle.id) && <Dispatch vehicle={vehicle} />}
                   </li>
                 )
               })}
