@@ -79,8 +79,6 @@ vehículo de prueba que quedan retirados al acabar.
   muestra el estado ni el bloqueo.
 - Las comprobaciones de base y vehículo van fuera de la transacción (dos administradores a la vez).
 - Recuperar un vehículo sin base dice «base retirada».
-- La API no comprueba la dotación mínima antes de enviar (solo la web).
-- Por decidir: motivo en el registro de las acciones de administración y valores de alta en `*.created`.
 
 ## Motivo y dotación (decisiones del usuario, 16-12-2026)
 
