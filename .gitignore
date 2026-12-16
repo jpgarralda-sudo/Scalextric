@@ -1,0 +1,15 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Personal Claude Code settings
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Dependencies and builds
+node_modules/
+dist/
+__pycache__/
+.venv/
+.pytest_cache/
