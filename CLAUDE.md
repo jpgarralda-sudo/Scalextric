@@ -76,7 +76,7 @@ python -m venv .venv
 pip install -r requirements.txt
 python load_db.py               # crea el esquema si falta y carga data/ en una base vacía
 pytest                          # tests
-uvicorn app.main:app --reload   # servidor en http://127.0.0.1:8000 (salud: /health)
+uvicorn app.main:app --reload --port 8001   # servidor en http://127.0.0.1:8001 (salud: /health); el 8000 lo reserva Windows
 ```
 
 Frontend: pendiente. Cuando exista, anota aquí cómo arrancarlo y probarlo.
