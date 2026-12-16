@@ -19,3 +19,5 @@ data/.cartociudad_cache.json
 
 # Raw downloads (large, re-downloadable from CNIG)
 data/raw/
+# Loads data/ into the database; kept local only
+backend/load_db.py
