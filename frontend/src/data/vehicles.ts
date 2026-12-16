@@ -48,7 +48,12 @@ export async function loadVehicles() {
 }
 
 // The screen changes only after the server has saved the new status
-export async function setVehicleStatus(id: number, status: ResourceStatus): Promise<boolean> {
+// municipalityCode only on a dispatch: the server keeps it in audit_log
+export async function setVehicleStatus(
+  id: number,
+  status: ResourceStatus,
+  municipalityCode?: string,
+): Promise<boolean> {
   if (pending.has(id)) return false
   pending = new Set(pending).add(id)
   emit()
@@ -56,7 +61,7 @@ export async function setVehicleStatus(id: number, status: ResourceStatus): Prom
     const response = await apiFetch(`/api/vehicles/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, municipality_code: municipalityCode }),
     })
     if (!response.ok) {
       error = await errorMessage(response)
@@ -90,7 +95,7 @@ export const isFree = (vehicle: Vehicle) =>
 export async function sendVehicle(id: number, municipalityCode: string, assignedBy: string) {
   const vehicle = vehicles.find((item) => item.id === id)
   if (!vehicle || !isFree(vehicle)) return
-  if (!(await setVehicleStatus(id, 'en_route'))) return
+  if (!(await setVehicleStatus(id, 'en_route', municipalityCode))) return
 
   assignments = [
     ...assignments,

@@ -13,6 +13,7 @@ from pathlib import Path
 import psycopg
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from app.passwords import hash_password
 
@@ -23,6 +24,14 @@ DATA_DIR = ROOT / "data"
 
 # What the API may show about a user: never the password hash
 USER_FIELDS = ("id", "username", "first_name", "last_name", "is_admin")
+
+
+def _status_details(old: str, new: str, municipality_code: str | None) -> dict:
+    """What audit_log keeps about a status change; a dispatch also keeps where it went."""
+    details = {"from": old, "to": new}
+    if municipality_code:
+        details["municipality_code"] = municipality_code
+    return details
 
 
 def _read_csv(path: Path) -> list[dict]:
@@ -41,6 +50,7 @@ class CsvSource:
         # No users file on purpose (no passwords in the repo); tests add them with add_user
         self._users: dict[str, dict] = {}
         self._sessions: dict[str, dict] = {}
+        self.audit: list[dict] = []  # audit_log rows, in memory
         self._bases = [
             {"id": i, "name": row["name"], "municipality_code": row["municipality_code"] or None,
              "lat": float(row["lat"]), "lon": float(row["lon"])}
@@ -99,11 +109,19 @@ class CsvSource:
     def list_vehicles(self, status: str | None = None) -> list[dict]:
         return [dict(v) for v in self._vehicles.values() if status is None or v["status"] == status]
 
-    def set_vehicle_status(self, vehicle_id: int, status: str) -> dict | None:
+    def log(self, actor: str, action: str, entity_type: str, entity_id: int | None = None,
+            reason: str | None = None, details: dict | None = None) -> None:
+        self.audit.append({"actor": actor, "action": action, "entity_type": entity_type,
+                           "entity_id": entity_id, "reason": reason, "details": details})
+
+    def set_vehicle_status(self, vehicle_id: int, status: str, actor: str, reason: str | None = None,
+                           municipality_code: str | None = None) -> dict | None:
         vehicle = self._vehicles.get(vehicle_id)
         if vehicle is None:
             return None
+        details = _status_details(vehicle["status"], status, municipality_code)
         vehicle["status"] = status
+        self.log(actor, "vehicle.status_changed", "vehicle", vehicle_id, reason, details)
         return dict(vehicle)
 
 
@@ -175,13 +193,29 @@ class DbSource:
                 {"status": status},
             ).fetchall()
 
-    def set_vehicle_status(self, vehicle_id: int, status: str) -> dict | None:
-        with self._connect() as conn:  # one transaction, committed on exit
-            updated = conn.execute(
-                "UPDATE vehicles SET status = %s WHERE id = %s RETURNING id", (status, vehicle_id)
-            ).fetchone()
-            if updated is None:
+    @staticmethod
+    def _log(conn, actor, action, entity_type, entity_id=None, reason=None, details=None) -> None:
+        conn.execute(
+            "INSERT INTO audit_log (actor, action, entity_type, entity_id, reason, details)"
+            " VALUES (%s, %s, %s, %s, %s, %s)",
+            (actor, action, entity_type, entity_id, reason, Jsonb(details) if details else None),
+        )
+
+    def log(self, actor: str, action: str, entity_type: str, entity_id: int | None = None,
+            reason: str | None = None, details: dict | None = None) -> None:
+        with self._connect() as conn:
+            self._log(conn, actor, action, entity_type, entity_id, reason, details)
+
+    def set_vehicle_status(self, vehicle_id: int, status: str, actor: str, reason: str | None = None,
+                           municipality_code: str | None = None) -> dict | None:
+        # One transaction: the change and its audit_log row are saved together or not at all
+        with self._connect() as conn:
+            old = conn.execute("SELECT status FROM vehicles WHERE id = %s FOR UPDATE", (vehicle_id,)).fetchone()
+            if old is None:
                 return None
+            conn.execute("UPDATE vehicles SET status = %s WHERE id = %s", (status, vehicle_id))
+            self._log(conn, actor, "vehicle.status_changed", "vehicle", vehicle_id, reason,
+                      _status_details(old["status"], status, municipality_code))
             return conn.execute(_VEHICLE_SELECT + " WHERE v.id = %s", (vehicle_id,)).fetchone()
 
 

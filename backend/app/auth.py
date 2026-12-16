@@ -56,6 +56,7 @@ def login(credentials: Credentials, request: Request, response: Response, source
     # Always run scrypt, so a missing user answers as slowly as a wrong password
     valid = verify_password(credentials.password, user["password_hash"] if user else None)
     if not (valid and user["active"]):
+        source.log(credentials.username, "auth.login_failed", "user")
         raise HTTPException(401, detail={"code": "invalid_credentials",
                                          "message": "Usuario o contraseña incorrectos."})
     old = request.cookies.get(COOKIE)
@@ -64,6 +65,7 @@ def login(credentials: Credentials, request: Request, response: Response, source
     token = secrets.token_urlsafe(32)
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=SESSION_SECONDS)
     source.create_session(user["id"], hash_token(token), expires_at)
+    source.log(user["username"], "auth.login", "user", user["id"])
     response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, path="/", httponly=True,
                         samesite="strict", secure=request.url.scheme == "https")
     return user
@@ -72,8 +74,11 @@ def login(credentials: Credentials, request: Request, response: Response, source
 @router.post("/logout", status_code=204)
 def logout(request: Request, response: Response, source=Depends(get_source)):
     token = request.cookies.get(COOKIE)
+    user = source.session_user(hash_token(token)) if token else None
     if token:
         source.delete_session(hash_token(token))
+    if user:
+        source.log(user["username"], "auth.logout", "user", user["id"])
     response.delete_cookie(COOKIE, path="/", httponly=True, samesite="strict")
 
 

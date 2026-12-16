@@ -5,6 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 
+from app.auth import current_user
 from app.data_source import get_source
 
 # Same values as the CHECK constraint on vehicles.status.
@@ -30,6 +31,7 @@ class StatusChange(BaseModel):
 
     status: Status
     reason: str | None = None  # the author is the session user (auth.current_user)
+    municipality_code: str | None = None  # where a dispatched vehicle goes; kept in audit_log
 
 
 @router.get("", response_model=list[Vehicle])
@@ -38,9 +40,14 @@ def list_vehicles(status: Status | None = None, source=Depends(get_source)):
 
 
 @router.patch("/{vehicle_id}", response_model=Vehicle)
-def change_status(vehicle_id: int, change: StatusChange, source=Depends(get_source)):
-    # reason is accepted now; writing it to audit_log with the session user is T18.
-    vehicle = source.set_vehicle_status(vehicle_id, change.status)
+def change_status(vehicle_id: int, change: StatusChange, source=Depends(get_source),
+                  user=Depends(current_user)):
+    if change.municipality_code and change.municipality_code not in {
+            m["ine_code"] for m in source.list_municipalities()}:
+        raise HTTPException(422, detail={"code": "unknown_municipality",
+                                         "message": f"No existe el municipio {change.municipality_code}."})
+    vehicle = source.set_vehicle_status(vehicle_id, change.status, user["username"], change.reason,
+                                        change.municipality_code)
     if vehicle is None:
         raise HTTPException(404, detail={"code": "vehicle_not_found",
                                          "message": f"No existe el vehículo {vehicle_id}."})
