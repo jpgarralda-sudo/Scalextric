@@ -1,0 +1,156 @@
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+
+// One admin section: a table of items (retired ones included) and a create/edit form.
+// Nothing is deleted: "Retirar" takes an item out of use and "Recuperar" brings it back.
+
+type Retirable = { id: number; retired_at: string | null }
+
+export type Field = {
+  name: string
+  label: string
+  type: 'text' | 'number' | 'select'
+  optional?: boolean
+  min?: number
+  max?: number
+  step?: string
+  options?: { value: string | number; label: string }[]
+}
+
+export type Column<T> = { label: string; value: (item: T) => ReactNode }
+
+type Props<T extends Retirable> = {
+  id: string
+  title: string
+  noun: string // "la base", "el vehículo"
+  name: (item: T) => string
+  columns: Column<T>[]
+  fields: Field[]
+  load: () => Promise<T[]>
+  create: (values: Record<string, unknown>) => Promise<T>
+  update: (id: number, values: Record<string, unknown>) => Promise<T>
+  onChanged: () => void
+}
+
+function read(form: FormData, fields: Field[]) {
+  const values: Record<string, unknown> = {}
+  for (const field of fields) {
+    const raw = String(form.get(field.name) ?? '')
+    if (raw === '' && field.optional) continue
+    const numeric = field.type === 'number' || field.options?.some((o) => typeof o.value === 'number')
+    values[field.name] = numeric ? Number(raw) : raw
+  }
+  return values
+}
+
+export function ResourceAdmin<T extends Retirable>(props: Props<T>) {
+  const { id, title, noun, name, columns, fields, load, create, update, onChanged } = props
+  const [items, setItems] = useState<T[]>([])
+  const [editing, setEditing] = useState<T | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const reload = useCallback(() => {
+    load().then(
+      (list) => {
+        setItems(list)
+        setError(null)
+      },
+      (cause: Error) => setError(cause.message),
+    )
+  }, [load])
+
+  useEffect(reload, [reload])
+
+  async function run(action: () => Promise<T>, message: (saved: T) => string) {
+    setBusy(true)
+    setError(null)
+    setDone(null)
+    try {
+      const saved = await action()
+      setDone(message(saved))
+      setEditing(null)
+      reload()
+      onChanged()
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const values = read(new FormData(event.currentTarget), fields)
+    if (editing) run(() => update(editing.id, values), (saved) => `Se han guardado los cambios de ${name(saved)}.`)
+    else run(() => create(values), (saved) => `Se ha dado de alta ${name(saved)}.`)
+  }
+
+  const formId = `${id}-form`
+  return (
+    <section className="admin-section" aria-labelledby={id}>
+      <h2 id={id}>{title}</h2>
+      {error && <p className="fleet-error" role="alert">{error}</p>}
+      {done && <p className="admin-done" role="status">{done}</p>}
+      <div className="table-wrap">
+        <table>
+          <caption>Los retirados no se pueden usar, pero se conservan con su historial.</caption>
+          <thead>
+            <tr>
+              {columns.map((column) => <th scope="col" key={column.label}>{column.label}</th>)}
+              <th scope="col">Estado</th>
+              <th scope="col"><span className="visually-hidden">Acciones</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((item) => (
+              <tr key={item.id} data-retired={item.retired_at ? '' : undefined}>
+                {columns.map((column) => <td key={column.label}>{column.value(item)}</td>)}
+                <td>{item.retired_at ? 'Retirado' : 'En uso'}</td>
+                <td className="row-actions">
+                  <button type="button" disabled={busy} onClick={() => { setEditing(item); setDone(null) }}>
+                    Editar<span className="visually-hidden"> {name(item)}</span>
+                  </button>
+                  <button type="button" disabled={busy}
+                    onClick={() => run(() => update(item.id, { retired: !item.retired_at }),
+                      (saved) => `Se ha ${saved.retired_at ? 'retirado' : 'recuperado'} ${name(saved)}.`)}>
+                    {item.retired_at ? 'Recuperar' : 'Retirar'}<span className="visually-hidden"> {name(item)}</span>
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="admin-form">
+        <h3>{editing ? `Editar ${name(editing)}` : `Dar de alta ${noun}`}</h3>
+        {/* key: a fresh form (and default values) for each item */}
+        <form key={editing?.id ?? 'new'} id={formId} onSubmit={save}>
+          {fields.map((field) => {
+            const fieldId = `${formId}-${field.name}`
+            const current = editing ? String((editing as Record<string, unknown>)[field.name] ?? '') : undefined
+            return (
+              <div className="admin-field" key={field.name}>
+                <label htmlFor={fieldId}>{field.label}</label>
+                {field.type === 'select' ? (
+                  <select id={fieldId} name={field.name} defaultValue={current ?? ''} required={!field.optional}>
+                    {field.optional ? <option value="">Ninguno</option> : <option value="" disabled>Elige una opción</option>}
+                    {field.options?.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input id={fieldId} name={field.name} type={field.type} defaultValue={current}
+                    required={!field.optional} min={field.min} max={field.max} step={field.step} autoComplete="off" />
+                )}
+              </div>
+            )
+          })}
+          <button type="submit" disabled={busy}>{editing ? 'Guardar cambios' : 'Dar de alta'}</button>
+          {editing && <button type="button" onClick={() => setEditing(null)}>Cancelar</button>}
+        </form>
+      </div>
+    </section>
+  )
+}

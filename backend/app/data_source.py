@@ -233,8 +233,12 @@ class CsvSource:
             return None
         if any(v["call_sign"] == changes.get("call_sign") and v["id"] != vehicle_id for v in self._vehicles.values()):
             raise Conflict("call_sign_taken")
-        if _plan_update(vehicle, changes)[1] == "retired" and vehicle["status"] in BUSY_STATUSES:
+        flip = _plan_update(vehicle, changes)[1]
+        if flip == "retired" and vehicle["status"] in BUSY_STATUSES:
             raise Conflict("vehicle_busy")
+        base_id = changes.get("base_id", vehicle["base_id"])
+        if flip == "restored" and not any(b["id"] == base_id and b["retired_at"] is None for b in self._bases):
+            raise Conflict("base_retired")
         return self._apply("vehicle", vehicle, changes, actor)
 
     def log(self, actor: str, action: str, entity_type: str, entity_id: int | None = None,
@@ -415,8 +419,14 @@ class DbSource:
                     " FROM vehicles WHERE id = %s FOR UPDATE", (vehicle_id,)).fetchone()
                 if vehicle is None:
                     return None
-                if _plan_update(vehicle, changes)[1] == "retired" and vehicle["status"] in BUSY_STATUSES:
+                flip = _plan_update(vehicle, changes)[1]
+                if flip == "retired" and vehicle["status"] in BUSY_STATUSES:
                     raise Conflict("vehicle_busy")
+                # A vehicle back in use needs a base in use (its own or the one it moves to)
+                if flip == "restored" and not conn.execute(
+                        "SELECT 1 FROM bases WHERE id = %s AND retired_at IS NULL",
+                        (changes.get("base_id", vehicle["base_id"]),)).fetchone():
+                    raise Conflict("base_retired")
                 self._apply(conn, "vehicle", "vehicles", vehicle, changes, actor)
                 return conn.execute(_VEHICLE_SELECT + " WHERE v.id = %s", (vehicle_id,)).fetchone()
         except psycopg.errors.UniqueViolation as error:

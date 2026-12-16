@@ -139,3 +139,12 @@ def test_unknown_ids_are_404(admin):
 ])
 def test_unknown_fields_are_422(admin, path, body):
     assert code(admin.patch(path, json=body)) == (422, "invalid_request")
+
+
+def test_vehicle_cannot_be_restored_into_a_retired_base(admin):
+    admin.patch("/api/admin/vehicles/1", json={"retired": True})
+    admin.patch("/api/admin/bases/1", json={"retired": True})
+
+    assert code(admin.patch("/api/admin/vehicles/1", json={"retired": False})) == (409, "base_retired")
+    # Moving it to a base in use at the same time is fine
+    assert admin.patch("/api/admin/vehicles/1", json={"retired": False, "base_id": 2}).status_code == 200

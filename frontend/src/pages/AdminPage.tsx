@@ -1,8 +1,23 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router'
-import { createUser, listAudit, listUsers, setPassword, updateUser } from '../data/admin'
+import { ResourceAdmin, type Column } from '../components/ResourceAdmin'
+import {
+  createBase,
+  createUser,
+  createVehicle,
+  listAdminBases,
+  listAdminVehicles,
+  listAudit,
+  listUsers,
+  setPassword,
+  updateBase,
+  updateUser,
+  updateVehicle,
+} from '../data/admin'
+import { loadReference, useReference } from '../data/reference'
 import { useSession } from '../data/session'
-import type { AdminUser, AuditEntry } from '../types/inventory'
+import { loadVehicles } from '../data/vehicles'
+import type { AdminBase, AdminUser, AdminVehicle, AuditEntry } from '../types/inventory'
 
 const ACTIONS: Record<string, string> = {
   'vehicle.status_changed': 'Cambio de estado de vehículo',
@@ -13,9 +28,31 @@ const ACTIONS: Record<string, string> = {
   'user.created': 'Alta de usuario',
   'user.updated': 'Edición de usuario',
   'user.password_changed': 'Cambio de contraseña',
+  'base.created': 'Alta de base',
+  'base.updated': 'Edición de base',
+  'base.retired': 'Base retirada',
+  'base.restored': 'Base recuperada',
+  'vehicle.created': 'Alta de vehículo',
+  'vehicle.updated': 'Edición de vehículo',
+  'vehicle.retired': 'Vehículo retirado',
+  'vehicle.restored': 'Vehículo recuperado',
 }
-const ENTITIES: Record<string, string> = { vehicle: 'Vehículo', user: 'Usuario' }
+const ENTITIES: Record<string, string> = { vehicle: 'Vehículo', user: 'Usuario', base: 'Base' }
 const DETAIL_KEYS: Record<string, string> = { from: 'de', to: 'a', municipality_code: 'municipio' }
+
+const BASE_COLUMNS: Column<AdminBase>[] = [
+  { label: 'Nombre', value: (b) => b.name },
+  { label: 'Municipio', value: (b) => b.municipality_code ?? 'Fuera del Jiloca' },
+  { label: 'Posición', value: (b) => `${b.lat}, ${b.lon}` },
+]
+
+const VEHICLE_COLUMNS: Column<AdminVehicle>[] = [
+  { label: 'Indicativo', value: (v) => v.call_sign },
+  { label: 'Tipo', value: (v) => v.type },
+  { label: 'Dotación', value: (v) => `${v.crew_count} de ${v.min_crew}` },
+  { label: 'Agua', value: (v) => `${v.water_capacity_l} L` },
+  { label: 'Combustible', value: (v) => `${v.fuel_percent} %` },
+]
 
 const describeDetails = (details: AuditEntry['details']) =>
   Object.entries(details ?? {})
@@ -186,6 +223,14 @@ export function AdminPage() {
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const [version, setVersion] = useState(0)
+  const { bases, municipalities } = useReference()
+
+  // After an admin change: the inventory, the map and the audit log show it at once
+  const refreshAll = useCallback(() => {
+    loadVehicles()
+    loadReference()
+    setVersion((v) => v + 1)
+  }, [])
 
   const load = useCallback(() => {
     listUsers().then(setUsers, (cause: Error) => setError(cause.message))
@@ -199,7 +244,12 @@ export function AdminPage() {
   return (
     <div className="admin">
       <h1>Administración</h1>
-      <p className="lead">Usuarios de la plataforma y registro de acciones.</p>
+      <p className="lead">Usuarios, servicios y recursos de la plataforma, y registro de acciones.</p>
+      {/* Not a <nav>: the header's tab styles apply to every nav element */}
+      <div className="admin-index" role="navigation" aria-label="Apartados de administración">
+        <a href="#users-title">Usuarios</a> · <a href="#bases-title">Bases</a> ·{' '}
+        <a href="#vehicles-title">Vehículos</a> · <a href="#audit-title">Registro</a>
+      </div>
 
       <section className="admin-section" aria-labelledby="users-title">
         <h2 id="users-title">Usuarios</h2>
@@ -251,6 +301,50 @@ export function AdminPage() {
           }}
         />
       </section>
+
+      <ResourceAdmin<AdminBase>
+        id="bases-title"
+        title="Bases"
+        noun="una base"
+        name={(b) => b.name}
+        columns={BASE_COLUMNS}
+        fields={[
+          { name: 'name', label: 'Nombre', type: 'text' },
+          {
+            name: 'municipality_code',
+            label: 'Municipio (Ninguno si está fuera del Jiloca)',
+            type: 'select',
+            optional: true,
+            options: municipalities.map((m) => ({ value: m.ine_code, label: m.name })),
+          },
+          { name: 'lat', label: 'Latitud (la escribe una persona, por ejemplo 40.913903)', type: 'number', step: 'any', min: -90, max: 90 },
+          { name: 'lon', label: 'Longitud (por ejemplo -1.295167)', type: 'number', step: 'any', min: -180, max: 180 },
+        ]}
+        load={listAdminBases}
+        create={createBase}
+        update={updateBase}
+        onChanged={refreshAll}
+      />
+
+      <ResourceAdmin<AdminVehicle>
+        id="vehicles-title"
+        title="Vehículos"
+        noun="un vehículo"
+        name={(v) => v.call_sign}
+        columns={[...VEHICLE_COLUMNS, { label: 'Base', value: (v) => bases.find((b) => b.id === v.base_id)?.name ?? 'Base retirada' }]}
+        fields={[
+          { name: 'call_sign', label: 'Indicativo (ficticio, por ejemplo SIM-CA-BUL)', type: 'text' },
+          { name: 'type', label: 'Tipo', type: 'text' },
+          { name: 'min_crew', label: 'Dotación mínima (personas)', type: 'number', min: 1, max: 20 },
+          { name: 'water_capacity_l', label: 'Agua (litros)', type: 'number', min: 0, max: 100000 },
+          { name: 'fuel_percent', label: 'Combustible (%)', type: 'number', min: 0, max: 100 },
+          { name: 'base_id', label: 'Base', type: 'select', options: bases.map((b) => ({ value: b.id, label: b.name })) },
+        ]}
+        load={listAdminVehicles}
+        create={createVehicle}
+        update={updateVehicle}
+        onChanged={refreshAll}
+      />
 
       <AuditLog users={users} version={version} />
     </div>

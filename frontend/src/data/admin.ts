@@ -1,5 +1,5 @@
 // Admin area calls (/api/admin). They throw an Error whose message is ready to show
-import type { AdminUser, AuditEntry } from '../types/inventory'
+import type { AdminBase, AdminUser, AdminVehicle, AuditEntry } from '../types/inventory'
 import { apiFetch, errorMessage, OFFLINE } from './api'
 
 export type UserFields = Omit<AdminUser, 'id' | 'username'>
@@ -34,3 +34,15 @@ export const setPassword = (id: number, password: string) =>
 
 export const listAudit = (actor: string) =>
   call<AuditEntry[]>('/api/admin/audit' + (actor ? `?actor=${encodeURIComponent(actor)}` : ''))
+
+type Values = Record<string, unknown>
+
+export const listAdminBases = () => call<AdminBase[]>('/api/admin/bases')
+export const createBase = (values: Values) => call<AdminBase>('/api/admin/bases', send('POST', values))
+export const updateBase = (id: number, values: Values) =>
+  call<AdminBase>(`/api/admin/bases/${id}`, send('PATCH', values))
+
+export const listAdminVehicles = () => call<AdminVehicle[]>('/api/admin/vehicles')
+export const createVehicle = (values: Values) => call<AdminVehicle>('/api/admin/vehicles', send('POST', values))
+export const updateVehicle = (id: number, values: Values) =>
+  call<AdminVehicle>(`/api/admin/vehicles/${id}`, send('PATCH', values))

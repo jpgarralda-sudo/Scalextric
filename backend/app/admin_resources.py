@@ -21,6 +21,7 @@ MESSAGES = {
     "call_sign_taken": "Ya hay un vehículo con ese indicativo.",
     "base_has_vehicles": "La base tiene vehículos en uso: muévelos o retíralos antes.",
     "vehicle_busy": "El vehículo está en una emergencia: no se puede retirar hasta que vuelva.",
+    "base_retired": "Su base está retirada: elige una base en uso para recuperar el vehículo.",
 }
 
 

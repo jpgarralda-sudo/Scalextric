@@ -80,3 +80,9 @@ export type AuditEntry = {
   reason: string | null
   details: Record<string, unknown> | null
 }
+
+// GET /api/admin/bases (includes retired ones)
+export type AdminBase = Base & { retired_at: string | null }
+
+// GET /api/admin/vehicles (includes retired ones)
+export type AdminVehicle = Vehicle & { retired_at: string | null }
