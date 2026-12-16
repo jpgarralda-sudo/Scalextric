@@ -81,3 +81,12 @@ vehículo de prueba que quedan retirados al acabar.
 - Recuperar un vehículo sin base dice «base retirada».
 - La API no comprueba la dotación mínima antes de enviar (solo la web).
 - Por decidir: motivo en el registro de las acciones de administración y valores de alta en `*.created`.
+
+## Motivo y dotación (decisiones del usuario, 16-12-2026)
+
+- Todas las acciones de administración (también las de usuarios) aceptan `reason`, opcional y de
+  500 caracteres como mucho; queda en `audit_log.reason`. Retirar, recuperar, cerrar y reabrir
+  piden confirmación en un `<dialog>` modal con el motivo.
+- La API comprueba la dotación mínima: un vehículo con menos personal en uso que `min_crew` no
+  puede salir de la base (409 `crew_incomplete`). Como los bloqueos, solo al salir desde
+  «disponible» o «fuera de servicio».

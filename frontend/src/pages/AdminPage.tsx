@@ -115,6 +115,18 @@ function Feedback({ error, done }: { error: string | null; done: string | null }
 }
 
 // Create when `user` is null, edit otherwise. Remounted (key) for each user
+// Empty means no reason: the field is optional
+const reasonOf = (form: FormData) => String(form.get('reason') ?? '').trim() || undefined
+
+function ReasonField({ id }: { id: string }) {
+  return (
+    <>
+      <label htmlFor={id}>Motivo (opcional, queda en el registro)</label>
+      <input id={id} name="reason" maxLength={500} autoComplete="off" />
+    </>
+  )
+}
+
 function UserForm({ user, isSelf, onSaved }: { user: AdminUser | null; isSelf: boolean; onSaved: (message: string) => void }) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -142,18 +154,20 @@ function UserForm({ user, isSelf, onSaved }: { user: AdminUser | null; isSelf: b
       is_admin: form.get('is_admin') === 'on',
       active: form.get('active') === 'on',
     }
+    const reason = reasonOf(form)
     if (user) {
-      run(() => updateUser(user.id, fields), `Usuario ${user.username} actualizado.`)
+      run(() => updateUser(user.id, { ...fields, reason }), `Usuario ${user.username} actualizado.`)
     } else {
       const username = String(form.get('username'))
-      run(() => createUser({ ...fields, username, password: String(form.get('password')) }), `Usuario ${username} creado.`)
+      run(() => createUser({ ...fields, username, password: String(form.get('password')), reason }), `Usuario ${username} creado.`)
     }
   }
 
   function changePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const password = String(new FormData(event.currentTarget).get('new_password'))
-    run(() => setPassword(user!.id, password), `Contraseña de ${user!.username} cambiada. Sus sesiones abiertas se han cerrado.`)
+    const form = new FormData(event.currentTarget)
+    const password = String(form.get('new_password'))
+    run(() => setPassword(user!.id, password, reasonOf(form)), `Contraseña de ${user!.username} cambiada. Sus sesiones abiertas se han cerrado.`)
   }
 
   return (
@@ -191,6 +205,7 @@ function UserForm({ user, isSelf, onSaved }: { user: AdminUser | null; isSelf: b
             <p className="fleet-note">No puedes desactivarte ni quitarte la administración a ti mismo.</p>
           </>
         )}
+        <ReasonField id="user_reason" />
         <button type="submit" disabled={busy}>{user ? 'Guardar cambios' : 'Crear usuario'}</button>
       </form>
 
@@ -198,6 +213,7 @@ function UserForm({ user, isSelf, onSaved }: { user: AdminUser | null; isSelf: b
         <form onSubmit={changePassword}>
           <label htmlFor="new_password">Nueva contraseña (8 caracteres como mínimo)</label>
           <input id="new_password" name="new_password" type="password" minLength={8} maxLength={256} required autoComplete="new-password" />
+          <ReasonField id="password_reason" />
           <button type="submit" disabled={busy}>Cambiar contraseña</button>
         </form>
       )}

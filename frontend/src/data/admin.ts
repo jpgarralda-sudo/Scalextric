@@ -23,14 +23,15 @@ const send = (method: string, body: unknown): RequestInit => ({
 
 export const listUsers = () => call<AdminUser[]>('/api/admin/users')
 
-export const createUser = (user: UserFields & { username: string; password: string }) =>
+// reason: optional, kept in the audit log
+export const createUser = (user: UserFields & { username: string; password: string; reason?: string }) =>
   call<AdminUser>('/api/admin/users', send('POST', user))
 
-export const updateUser = (id: number, changes: Partial<UserFields>) =>
+export const updateUser = (id: number, changes: Partial<UserFields> & { reason?: string }) =>
   call<AdminUser>(`/api/admin/users/${id}`, send('PATCH', changes))
 
-export const setPassword = (id: number, password: string) =>
-  call<void>(`/api/admin/users/${id}/password`, send('PUT', { password }))
+export const setPassword = (id: number, password: string, reason?: string) =>
+  call<void>(`/api/admin/users/${id}/password`, send('PUT', { password, reason }))
 
 export const listAudit = (actor: string) =>
   call<AuditEntry[]>('/api/admin/audit' + (actor ? `?actor=${encodeURIComponent(actor)}` : ''))

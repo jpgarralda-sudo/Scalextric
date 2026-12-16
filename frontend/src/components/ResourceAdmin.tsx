@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 
 // One admin section: a table of items (retired ones included) and a create/edit form.
 // Nothing is deleted: "Retirar" takes an item out of use and "Recuperar" brings it back.
@@ -74,6 +74,8 @@ export function ResourceAdmin<T extends Item>(props: Props<T>) {
   const [done, setDone] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const fields = editing ? props.fields.filter((field) => !field.createOnly) : props.fields
+  const confirmRef = useRef<HTMLDialogElement>(null)
+  const [confirming, setConfirming] = useState<T | null>(null)
   const isOff = (item: T) => Boolean((item as Record<string, unknown>)[toggle.key])
 
   const reload = useCallback(() => {
@@ -105,9 +107,20 @@ export function ResourceAdmin<T extends Item>(props: Props<T>) {
     }
   }
 
+  function confirm(event: FormEvent<HTMLFormElement>) {
+    const button = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null
+    const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim()
+    const item = confirming
+    event.currentTarget.reset()
+    if (button?.value !== 'confirm' || !item) return // method="dialog" closes it either way
+    run(() => update(item.id, { [toggle.send]: !isOff(item), ...(reason && { reason }) }),
+      (saved) => `Se ha ${toggle.done[Number(isOff(saved))]} ${name(saved)}.`)
+  }
+
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const values = read(new FormData(event.currentTarget), fields)
+    const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim()
     if (editing) {
       // Only what changed: an untouched base or vehicle that is now retired is not re-sent (and refused)
       const current = editing as Record<string, unknown>
@@ -115,6 +128,7 @@ export function ResourceAdmin<T extends Item>(props: Props<T>) {
         if (String(values[key] ?? '') === String(current[key] ?? '')) delete values[key]
       }
     }
+    if (reason) values.reason = reason // optional, kept in the audit log
     if (editing) run(() => update(editing.id, values), (saved) => `Se han guardado los cambios de ${name(saved)}.`)
     else run(() => create(values), (saved) => `Se ha dado de alta ${name(saved)}.`)
   }
@@ -145,8 +159,10 @@ export function ResourceAdmin<T extends Item>(props: Props<T>) {
                     Editar<span className="visually-hidden"> {name(item)}</span>
                   </button>
                   <button type="button" disabled={busy}
-                    onClick={() => run(() => update(item.id, { [toggle.send]: !isOff(item) }),
-                      (saved) => `Se ha ${toggle.done[Number(isOff(saved))]} ${name(saved)}.`)}>
+                    onClick={() => {
+                      setConfirming(item)
+                      confirmRef.current?.showModal()
+                    }}>
                     {toggle.actions[Number(isOff(item))]}<span className="visually-hidden"> {name(item)}</span>
                   </button>
                 </td>
@@ -184,10 +200,29 @@ export function ResourceAdmin<T extends Item>(props: Props<T>) {
               </div>
             )
           })}
+          <div className="admin-field">
+            <label htmlFor={`${formId}-reason`}>Motivo (opcional, queda en el registro)</label>
+            <input id={`${formId}-reason`} name="reason" maxLength={500} autoComplete="off" />
+          </div>
           <button type="submit" disabled={busy}>{editing ? 'Guardar cambios' : 'Dar de alta'}</button>
           {editing && <button type="button" onClick={() => setEditing(null)}>Cancelar</button>}
         </form>
       </div>
+
+      {/* Retire/restore (or close/reopen) asks first, with an optional reason */}
+      <dialog ref={confirmRef} aria-labelledby={`${id}-confirm`} onClose={() => setConfirming(null)}>
+        <form method="dialog" onSubmit={confirm}>
+          <h1 id={`${id}-confirm`}>
+            {confirming && `¿${toggle.actions[Number(isOff(confirming))]} ${name(confirming)}?`}
+          </h1>
+          <label htmlFor={`${id}-confirm-reason`}>Motivo (opcional, queda en el registro)</label>
+          <input id={`${id}-confirm-reason`} name="reason" maxLength={500} autoComplete="off" autoFocus />
+          <div className="row-actions">
+            <button value="cancel" formNoValidate>Cancelar</button>
+            <button value="confirm">{confirming && toggle.actions[Number(isOff(confirming))]}</button>
+          </div>
+        </form>
+      </dialog>
     </section>
   )
 }

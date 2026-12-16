@@ -394,3 +394,9 @@ main:has(.admin) { max-width: 1100px; }
 .admin .row-actions button { margin-top: 0; }
 .admin tr[data-retired] td { color: var(--color-muted); background: #f4f6f5; }
 .fleet .blocked { color: #a3261b; font-weight: 600; }
+.admin dialog { max-width: min(28rem, 90vw); border: 1px solid var(--color-line); border-radius: 8px; padding: 1.25rem; }
+.admin dialog h1 { font-size: 1.15rem; margin: 0 0 0.75rem; }
+.admin dialog input { width: 100%; }
+.admin dialog .row-actions { margin-top: 1rem; justify-content: flex-end; }
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: rgb(0 0 0 / 0.4); }
