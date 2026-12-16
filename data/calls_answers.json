@@ -1,9 +1,29 @@
 {
   "incidents": [
-    { "id": "F1", "lat": 41.030000, "lon": -1.340000, "note": "Fictitious fire near Báguena" }
+    {"id": "F1", "lat": 41.035, "lon": -1.342, "note": "Fictitious fire south-east of Báguena"},
+    {"id": "F2", "lat": 41.065, "lon": -1.372, "note": "Fictitious fire east of San Martín del Río"},
+    {"id": "F3", "lat": 40.75, "lon": -1.485, "note": "Fictitious fire north-east of Ojos Negros"}
   ],
   "answers": [
-    { "call_id": "C01", "type": "fire", "incident_id": "F1" },
-    { "call_id": "C02", "type": "road_closure", "is_real": false }
+    {"call_id": "C01", "type": "fire", "incident_id": "F1"},
+    {"call_id": "C02", "type": "fire", "incident_id": "F1"},
+    {"call_id": "C03", "type": "fire", "incident_id": "F1"},
+    {"call_id": "C04", "type": "fire", "incident_id": "F2"},
+    {"call_id": "C05", "type": "fire", "incident_id": "F1"},
+    {"call_id": "C06", "type": "fire", "incident_id": "F2"},
+    {"call_id": "C07", "type": "road_closure", "is_real": false},
+    {"call_id": "C08", "type": "fire", "incident_id": "F3"},
+    {"call_id": "C09", "type": "fire", "incident_id": "F1"},
+    {"call_id": "C10", "type": "fire", "incident_id": "F2"},
+    {"call_id": "C11", "type": "fire", "incident_id": "F1"},
+    {"call_id": "C12", "type": "fire", "incident_id": "F3"},
+    {"call_id": "C13", "type": "fire", "incident_id": "F2"},
+    {"call_id": "C14", "type": "fire", "incident_id": "F1"},
+    {"call_id": "C15", "type": "road_closure", "is_real": false},
+    {"call_id": "C16", "type": "fire", "incident_id": "F3"},
+    {"call_id": "C17", "type": "fire", "incident_id": "F2"},
+    {"call_id": "C18", "type": "fire", "incident_id": "F1"},
+    {"call_id": "C19", "type": "fire", "incident_id": "F3"},
+    {"call_id": "C20", "type": "fire", "incident_id": "F2"}
   ]
 }
