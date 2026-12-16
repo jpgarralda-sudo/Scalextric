@@ -89,7 +89,6 @@ class CsvSource:
             for i, row in enumerate(_read_csv(data_dir / "bases.csv"), 1)
         ]
         base_ids = {base["name"]: base["id"] for base in self._bases}
-        crew = Counter(row["vehicle"] for row in _read_csv(data_dir / "personnel.csv") if row["vehicle"])
         self._vehicles = {}
         for i, row in enumerate(_read_csv(data_dir / "vehicles.csv"), 1):
             if row["base"] and row["base"] not in base_ids:
@@ -101,11 +100,25 @@ class CsvSource:
                 "status": row["status"],
                 "base_id": base_ids.get(row["base"]),
                 "min_crew": int(row["min_crew"]),
-                "crew_count": crew[row["call_sign"]],
+                "crew_count": 0,  # set by _recount
                 "water_capacity_l": int(row["water_capacity_l"]),
                 "fuel_percent": int(row["fuel_percent"]),
                 "retired_at": None,
             }
+        vehicle_ids = {v["call_sign"]: v["id"] for v in self._vehicles.values()}
+        self._personnel = {
+            i: {"id": i, "call_sign": row["call_sign"], "role": row["role"], "shift": row["shift"],
+                "base_id": base_ids.get(row["base"]), "vehicle_id": vehicle_ids.get(row["vehicle"]),
+                "status": row["status"], "retired_at": None}
+            for i, row in enumerate(_read_csv(data_dir / "personnel.csv"), 1)
+        }
+        self._recount()
+
+    def _recount(self) -> None:
+        """Crew of each vehicle: assigned people in use (retired ones no longer count)."""
+        crew = Counter(p["vehicle_id"] for p in self._personnel.values() if p["retired_at"] is None)
+        for vehicle in self._vehicles.values():
+            vehicle["crew_count"] = crew[vehicle["id"]]
 
     def add_user(self, username: str, password: str, *, is_admin: bool = False, active: bool = True,
                  first_name: str = "Prueba", last_name: str = "Simulada") -> dict:
@@ -213,9 +226,11 @@ class CsvSource:
             return None
         if any(b["name"] == changes.get("name") and b["id"] != base_id for b in self._bases):
             raise Conflict("name_taken")
-        if _plan_update(base, changes)[1] == "retired" and any(
-                v["base_id"] == base_id and v["retired_at"] is None for v in self._vehicles.values()):
-            raise Conflict("base_has_vehicles")
+        if _plan_update(base, changes)[1] == "retired":
+            if any(v["base_id"] == base_id and v["retired_at"] is None for v in self._vehicles.values()):
+                raise Conflict("base_has_vehicles")
+            if any(p["base_id"] == base_id and p["retired_at"] is None for p in self._personnel.values()):
+                raise Conflict("base_has_personnel")
         return self._apply("base", base, changes, actor)
 
     def create_vehicle(self, fields: dict, actor: str) -> dict:
@@ -252,6 +267,36 @@ class CsvSource:
         start = max([since] + [e["occurred_at"] for e in mine if e["action"] == "auth.login"])
         return sum(e["action"] == "auth.login_failed" and e["occurred_at"] > start for e in mine)
 
+    def list_personnel(self) -> list[dict]:
+        return [dict(p) for p in self._personnel.values()]
+
+    def create_personnel(self, fields: dict, actor: str) -> dict:
+        if any(p["call_sign"] == fields["call_sign"] for p in self._personnel.values()):
+            raise Conflict("call_sign_taken")
+        person = {"vehicle_id": None, **fields, "id": len(self._personnel) + 1, "status": "available",
+                  "retired_at": None}
+        self._personnel[person["id"]] = person
+        self.log(actor, "personnel.created", "personnel", person["id"])
+        self._recount()
+        return dict(person)
+
+    def update_personnel(self, person_id: int, changes: dict, actor: str) -> dict | None:
+        person = self._personnel.get(person_id)
+        if person is None:
+            return None
+        if any(p["call_sign"] == changes.get("call_sign") and p["id"] != person_id for p in self._personnel.values()):
+            raise Conflict("call_sign_taken")
+        if _plan_update(person, changes)[1] == "restored":
+            base_id = changes.get("base_id", person["base_id"])
+            vehicle_id = changes.get("vehicle_id", person["vehicle_id"])
+            if not any(b["id"] == base_id and b["retired_at"] is None for b in self._bases):
+                raise Conflict("base_retired")
+            if vehicle_id is not None and self._vehicles[vehicle_id]["retired_at"] is not None:
+                raise Conflict("vehicle_retired")
+        saved = self._apply("personnel", person, changes, actor)
+        self._recount()
+        return saved
+
     def set_vehicle_status(self, vehicle_id: int, status: str, actor: str, reason: str | None = None,
                            municipality_code: str | None = None) -> dict | None:
         vehicle = self._vehicles.get(vehicle_id)
@@ -275,20 +320,22 @@ _USER_SELECT = "SELECT " + ", ".join(ADMIN_USER_FIELDS) + " FROM users"
 
 # Unique constraints (Postgres default names) and the API code for each
 _UNIQUE_CODES = {"users_username_key": "username_taken", "users_email_key": "email_taken",
-                 "bases_name_key": "name_taken", "vehicles_call_sign_key": "call_sign_taken"}
+                 "bases_name_key": "name_taken", "vehicles_call_sign_key": "call_sign_taken",
+                 "personnel_call_sign_key": "call_sign_taken"}
 
 
 def _taken(error: psycopg.errors.UniqueViolation) -> str:
     return _UNIQUE_CODES.get(error.diag.constraint_name or "", "duplicate")
 
 
+_PERSONNEL_SELECT = "SELECT id, call_sign, role, shift, base_id, vehicle_id, status, retired_at FROM personnel"
 _BASE_SELECT = "SELECT id, name, municipality_code, " + _LAT_LON + ", retired_at FROM bases"
 _POINT = "extensions.st_setsrid(extensions.st_makepoint(%(lon)s, %(lat)s), 4326)::extensions.geography"
 
 
 _VEHICLE_SELECT = """
     SELECT v.id, v.call_sign, v.type, v.status, v.base_id, v.min_crew,
-           (SELECT count(*) FROM personnel p WHERE p.vehicle_id = v.id)::int AS crew_count,
+           (SELECT count(*) FROM personnel p WHERE p.vehicle_id = v.id AND p.retired_at IS NULL)::int AS crew_count,
            v.water_capacity_l, v.fuel_percent, v.retired_at
     FROM vehicles v
 """
@@ -386,9 +433,11 @@ class DbSource:
                 if base is None:
                     return None
                 fields, flip = _plan_update(base, changes)
-                if flip == "retired" and conn.execute(
-                        "SELECT 1 FROM vehicles WHERE base_id = %s AND retired_at IS NULL", (base_id,)).fetchone():
-                    raise Conflict("base_has_vehicles")
+                if flip == "retired":
+                    for table, code in (("vehicles", "base_has_vehicles"), ("personnel", "base_has_personnel")):
+                        if conn.execute(sql.SQL("SELECT 1 FROM {} WHERE base_id = %s AND retired_at IS NULL")
+                                        .format(sql.Identifier(table)), (base_id,)).fetchone():
+                            raise Conflict(code)
                 # The point is rebuilt from the new coordinates, falling back to the current ones
                 moved = [] if not ({"lat", "lon"} & fields.keys()) else [sql.SQL(
                     "location = extensions.st_setsrid(extensions.st_makepoint({}, {}), 4326)::extensions.geography"
@@ -429,6 +478,43 @@ class DbSource:
                     raise Conflict("base_retired")
                 self._apply(conn, "vehicle", "vehicles", vehicle, changes, actor)
                 return conn.execute(_VEHICLE_SELECT + " WHERE v.id = %s", (vehicle_id,)).fetchone()
+        except psycopg.errors.UniqueViolation as error:
+            raise Conflict(_taken(error)) from error
+
+    def list_personnel(self) -> list[dict]:
+        with self._connect() as conn:
+            return conn.execute(_PERSONNEL_SELECT + " ORDER BY id").fetchall()
+
+    def create_personnel(self, fields: dict, actor: str) -> dict:
+        try:
+            with self._connect() as conn:
+                person_id = conn.execute(
+                    "INSERT INTO personnel (call_sign, role, shift, base_id, vehicle_id)"
+                    " VALUES (%(call_sign)s, %(role)s, %(shift)s, %(base_id)s, %(vehicle_id)s) RETURNING id",
+                    {"vehicle_id": None, **fields},
+                ).fetchone()["id"]
+                self._log(conn, actor, "personnel.created", "personnel", person_id)
+                return conn.execute(_PERSONNEL_SELECT + " WHERE id = %s", (person_id,)).fetchone()
+        except psycopg.errors.UniqueViolation as error:
+            raise Conflict(_taken(error)) from error
+
+    def update_personnel(self, person_id: int, changes: dict, actor: str) -> dict | None:
+        try:
+            with self._connect() as conn:
+                person = conn.execute(_PERSONNEL_SELECT + " WHERE id = %s FOR UPDATE", (person_id,)).fetchone()
+                if person is None:
+                    return None
+                if _plan_update(person, changes)[1] == "restored":
+                    base_id = changes.get("base_id", person["base_id"])
+                    vehicle_id = changes.get("vehicle_id", person["vehicle_id"])
+                    if not conn.execute("SELECT 1 FROM bases WHERE id = %s AND retired_at IS NULL",
+                                        (base_id,)).fetchone():
+                        raise Conflict("base_retired")
+                    if vehicle_id is not None and conn.execute(
+                            "SELECT retired_at FROM vehicles WHERE id = %s", (vehicle_id,)).fetchone()["retired_at"]:
+                        raise Conflict("vehicle_retired")
+                self._apply(conn, "personnel", "personnel", person, changes, actor)
+                return conn.execute(_PERSONNEL_SELECT + " WHERE id = %s", (person_id,)).fetchone()
         except psycopg.errors.UniqueViolation as error:
             raise Conflict(_taken(error)) from error
 

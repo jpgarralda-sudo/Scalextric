@@ -1,5 +1,14 @@
 // Shapes follow backend/migrations/001_initial_schema.sql and docs/api-contract.md
 
+// Shown wherever a vehicle's or a person's status appears
+export const STATUS_LABELS: Record<ResourceStatus, string> = {
+  available: 'Disponible',
+  en_route: 'En camino',
+  on_scene: 'En intervención',
+  returning: 'De regreso',
+  out_of_service: 'Fuera de servicio',
+}
+
 export type ResourceStatus =
   | 'available'
   | 'en_route'
@@ -86,3 +95,15 @@ export type AdminBase = Base & { retired_at: string | null }
 
 // GET /api/admin/vehicles (includes retired ones)
 export type AdminVehicle = Vehicle & { retired_at: string | null }
+
+// GET /api/admin/personnel (includes retired ones)
+export type AdminPerson = {
+  id: number
+  call_sign: string
+  role: string
+  shift: string
+  base_id: number | null
+  vehicle_id: number | null
+  status: ResourceStatus
+  retired_at: string | null
+}

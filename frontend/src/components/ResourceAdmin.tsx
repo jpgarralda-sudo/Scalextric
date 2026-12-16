@@ -35,7 +35,10 @@ function read(form: FormData, fields: Field[]) {
   const values: Record<string, unknown> = {}
   for (const field of fields) {
     const raw = String(form.get(field.name) ?? '')
-    if (raw === '' && field.optional) continue
+    if (raw === '' && field.optional) {
+      values[field.name] = null // clears it on an edit
+      continue
+    }
     const numeric = field.type === 'number' || field.options?.some((o) => typeof o.value === 'number')
     values[field.name] = numeric ? Number(raw) : raw
   }

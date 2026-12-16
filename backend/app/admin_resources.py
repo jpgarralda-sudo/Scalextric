@@ -1,4 +1,4 @@
-"""Admin area for services and resources: bases and vehicles (personnel, equipment and maintenance
+"""Admin area for services and resources: bases, vehicles and personnel (equipment and maintenance
 come next). Nothing is deleted: `"retired": true` takes a resource out of use and keeps its history."""
 
 from datetime import datetime
@@ -18,9 +18,11 @@ Lon = Annotated[float, Field(ge=-180, le=180)]
 
 MESSAGES = {
     "name_taken": "Ya hay una base con ese nombre.",
-    "call_sign_taken": "Ya hay un vehículo con ese indicativo.",
+    "call_sign_taken": "Ese indicativo ya está en uso.",
     "base_has_vehicles": "La base tiene vehículos en uso: muévelos o retíralos antes.",
     "vehicle_busy": "El vehículo está en una emergencia: no se puede retirar hasta que vuelva.",
+    "base_has_personnel": "La base tiene personal en uso: muévelo o retíralo antes.",
+    "vehicle_retired": "Su vehículo está retirado: elige otro vehículo en uso o ninguno.",
     "base_retired": "Su base está retirada: elige una base en uso para recuperar el vehículo.",
 }
 
@@ -162,3 +164,87 @@ def update_vehicle(vehicle_id: int, changes: VehicleChanges, source=Depends(get_
     if vehicle is None:
         raise not_found("vehicle_not_found", "el vehículo", vehicle_id)
     return vehicle
+
+
+class AdminPerson(BaseModel):
+    id: int
+    call_sign: str
+    role: str
+    shift: str
+    base_id: int | None
+    vehicle_id: int | None
+    status: str
+    retired_at: datetime | None
+
+
+class NewPerson(BaseModel):
+    """Status is not set here: it follows the person's work, not the admin."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    call_sign: Text  # fictitious, never a real name
+    role: Text
+    shift: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)]
+    base_id: int
+    vehicle_id: int | None = None
+
+
+class PersonChanges(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    call_sign: Text | None = None
+    role: Text | None = None
+    shift: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)] | None = None
+    base_id: int | None = None
+    vehicle_id: int | None = None  # null takes the person off their vehicle
+    retired: bool | None = None  # allowed even on an emergency: they leave the crew at once
+
+
+def check_assignment(source, base_id: int, vehicle_id: int | None) -> None:
+    """The vehicle, if any, must be in use and belong to the person's base."""
+    if vehicle_id is None:
+        return
+    vehicle = next((v for v in source.list_vehicles() if v["id"] == vehicle_id), None)  # in use only
+    if vehicle is None:
+        raise HTTPException(422, detail={"code": "unknown_vehicle",
+                                         "message": f"No hay ningún vehículo en uso con id {vehicle_id}."})
+    if vehicle["base_id"] != base_id:
+        raise HTTPException(422, detail={"code": "vehicle_not_in_base",
+                                         "message": f"{vehicle['call_sign']} no es de la base elegida."})
+
+
+@router.get("/personnel", response_model=list[AdminPerson])
+def list_personnel(source=Depends(get_source)):
+    return source.list_personnel()
+
+
+@router.post("/personnel", response_model=AdminPerson, status_code=201)
+def create_personnel(new: NewPerson, source=Depends(get_source), admin=Depends(require_admin)):
+    check_base(source, new.base_id)
+    check_assignment(source, new.base_id, new.vehicle_id)
+    try:
+        return source.create_personnel(new.model_dump(), admin["username"])
+    except Conflict as error:
+        raise rejected(error) from error
+
+
+@router.patch("/personnel/{person_id}", response_model=AdminPerson)
+def update_personnel(person_id: int, changes: PersonChanges, source=Depends(get_source),
+                     admin=Depends(require_admin)):
+    values = changes.model_dump(exclude_none=True)
+    if "vehicle_id" in changes.model_fields_set:  # an explicit null clears the vehicle
+        values["vehicle_id"] = changes.vehicle_id
+    current = next((p for p in source.list_personnel() if p["id"] == person_id), None)
+    if current is None:
+        raise not_found("personnel_not_found", "la persona", person_id)
+    if {"base_id", "vehicle_id"} & values.keys():
+        check_base(source, values.get("base_id"))
+        check_assignment(source, values.get("base_id", current["base_id"]),
+                         values.get("vehicle_id", current["vehicle_id"]))
+    try:
+        person = source.update_personnel(person_id, values, admin["username"])
+    except Conflict as error:
+        raise rejected(error) from error
+    if person is None:
+        raise not_found("personnel_not_found", "la persona", person_id)
+    return person

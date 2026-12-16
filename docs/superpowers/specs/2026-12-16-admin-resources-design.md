@@ -37,3 +37,14 @@ de avería abierta o ITV caducada). Descartado: un CRUD genérico para todas las
 
 Tests de cada regla con `CsvSource`; prueba real en Edge contra Supabase con una base y un
 vehículo de prueba que quedan retirados al acabar.
+
+## Parte 2: personal
+
+- Persona: indicativo (único, ficticio), función, turno, base (en uso, obligatoria) y vehículo
+  (opcional; en uso y de la misma base: 422 `unknown_vehicle` / `vehicle_not_in_base`).
+- Se puede retirar a cualquiera, también en plena emergencia (decisión del usuario): conserva el
+  vehículo en el historial pero deja de contar en la dotación al momento.
+- Recuperar exige base y vehículo en uso (409 `base_retired` / `vehicle_retired`).
+- No se puede retirar una base con personal en uso (409 `base_has_personnel`).
+- El estado de la persona no se edita en administración.
+- Pendiente menor: mover de base un vehículo con dotación deja a su personal en la base antigua.

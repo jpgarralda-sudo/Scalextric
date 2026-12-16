@@ -3,21 +3,24 @@ import { Navigate } from 'react-router'
 import { ResourceAdmin, type Column } from '../components/ResourceAdmin'
 import {
   createBase,
+  createPersonnel,
   createUser,
   createVehicle,
   listAdminBases,
+  listAdminPersonnel,
   listAdminVehicles,
   listAudit,
   listUsers,
   setPassword,
   updateBase,
+  updatePersonnel,
   updateUser,
   updateVehicle,
 } from '../data/admin'
 import { loadReference, useReference } from '../data/reference'
 import { useSession } from '../data/session'
-import { loadVehicles } from '../data/vehicles'
-import type { AdminBase, AdminUser, AdminVehicle, AuditEntry } from '../types/inventory'
+import { loadVehicles, useVehicles } from '../data/vehicles'
+import { STATUS_LABELS, type AdminBase, type AdminPerson, type AdminUser, type AdminVehicle, type AuditEntry } from '../types/inventory'
 
 const ACTIONS: Record<string, string> = {
   'vehicle.status_changed': 'Cambio de estado de vehículo',
@@ -36,8 +39,12 @@ const ACTIONS: Record<string, string> = {
   'vehicle.updated': 'Edición de vehículo',
   'vehicle.retired': 'Vehículo retirado',
   'vehicle.restored': 'Vehículo recuperado',
+  'personnel.created': 'Alta de personal',
+  'personnel.updated': 'Edición de personal',
+  'personnel.retired': 'Personal retirado',
+  'personnel.restored': 'Personal recuperado',
 }
-const ENTITIES: Record<string, string> = { vehicle: 'Vehículo', user: 'Usuario', base: 'Base' }
+const ENTITIES: Record<string, string> = { vehicle: 'Vehículo', user: 'Usuario', base: 'Base', personnel: 'Personal' }
 const DETAIL_KEYS: Record<string, string> = { from: 'de', to: 'a', municipality_code: 'municipio' }
 
 const BASE_COLUMNS: Column<AdminBase>[] = [
@@ -224,6 +231,7 @@ export function AdminPage() {
   const [done, setDone] = useState<string | null>(null)
   const [version, setVersion] = useState(0)
   const { bases, municipalities } = useReference()
+  const vehicles = useVehicles() // in use only: the ones a person can be assigned to
 
   // After an admin change: the inventory, the map and the audit log show it at once
   const refreshAll = useCallback(() => {
@@ -248,7 +256,8 @@ export function AdminPage() {
       {/* Not a <nav>: the header's tab styles apply to every nav element */}
       <div className="admin-index" role="navigation" aria-label="Apartados de administración">
         <a href="#users-title">Usuarios</a> · <a href="#bases-title">Bases</a> ·{' '}
-        <a href="#vehicles-title">Vehículos</a> · <a href="#audit-title">Registro</a>
+        <a href="#vehicles-title">Vehículos</a> · <a href="#personnel-title">Personal</a> ·{' '}
+        <a href="#audit-title">Registro</a>
       </div>
 
       <section className="admin-section" aria-labelledby="users-title">
@@ -343,6 +352,42 @@ export function AdminPage() {
         load={listAdminVehicles}
         create={createVehicle}
         update={updateVehicle}
+        onChanged={refreshAll}
+      />
+
+      <ResourceAdmin<AdminPerson>
+        id="personnel-title"
+        title="Personal"
+        noun="una persona"
+        name={(p) => p.call_sign}
+        columns={[
+          { label: 'Indicativo', value: (p) => p.call_sign },
+          { label: 'Función', value: (p) => p.role },
+          { label: 'Turno', value: (p) => p.shift },
+          { label: 'Base', value: (p) => bases.find((b) => b.id === p.base_id)?.name ?? 'Base retirada' },
+          { label: 'Vehículo', value: (p) => (p.vehicle_id === null ? 'Ninguno'
+            : vehicles.find((v) => v.id === p.vehicle_id)?.call_sign ?? 'Vehículo retirado') },
+          { label: 'Situación', value: (p) => STATUS_LABELS[p.status] },
+        ]}
+        fields={[
+          { name: 'call_sign', label: 'Indicativo (ficticio, nunca un nombre real; por ejemplo SIM-P16)', type: 'text' },
+          { name: 'role', label: 'Función (por ejemplo Bombero o Mando)', type: 'text' },
+          { name: 'shift', label: 'Turno', type: 'text' },
+          { name: 'base_id', label: 'Base', type: 'select', options: bases.map((b) => ({ value: b.id, label: b.name })) },
+          {
+            name: 'vehicle_id',
+            label: 'Vehículo (de la misma base)',
+            type: 'select',
+            optional: true,
+            options: vehicles.map((v) => ({
+              value: v.id,
+              label: `${v.call_sign} (${bases.find((b) => b.id === v.base_id)?.name ?? 'sin base'})`,
+            })),
+          },
+        ]}
+        load={listAdminPersonnel}
+        create={createPersonnel}
+        update={updatePersonnel}
         onChanged={refreshAll}
       />
 

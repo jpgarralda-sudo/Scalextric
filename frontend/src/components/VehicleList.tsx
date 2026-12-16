@@ -10,15 +10,7 @@ import {
   useVehicles,
   useVehiclesError,
 } from '../data/vehicles'
-import type { ResourceStatus, Vehicle } from '../types/inventory'
-
-const STATUS_LABELS: Record<ResourceStatus, string> = {
-  available: 'Disponible',
-  en_route: 'En camino',
-  on_scene: 'En intervención',
-  returning: 'De regreso',
-  out_of_service: 'Fuera de servicio',
-}
+import { STATUS_LABELS, type ResourceStatus, type Vehicle } from '../types/inventory'
 
 function crewState(vehicle: Vehicle) {
   if (vehicle.crew_count >= vehicle.min_crew) return { key: 'full', label: 'Completa' }
