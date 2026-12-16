@@ -1,0 +1,9 @@
+{
+  "incidents": [
+    { "id": "F1", "lat": 41.030000, "lon": -1.340000, "note": "Fictitious fire near Báguena" }
+  ],
+  "answers": [
+    { "call_id": "C01", "type": "fire", "incident_id": "F1" },
+    { "call_id": "C02", "type": "road_closure", "is_real": false }
+  ]
+}

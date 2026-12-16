@@ -1,0 +1,18 @@
+{
+  "calls": [
+    {
+      "id": "C01",
+      "time": "17:02:10",
+      "caller_lat": 41.040631,
+      "caller_lon": -1.357882,
+      "text": "Veo humo desde Báguena, hacia el monte."
+    },
+    {
+      "id": "C02",
+      "time": "17:03:40",
+      "caller_lat": 41.040631,
+      "caller_lon": -1.357882,
+      "text": "Me han dicho que han cortado la carretera de Báguena por el fuego."
+    }
+  ]
+}
