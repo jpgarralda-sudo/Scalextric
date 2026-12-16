@@ -123,3 +123,10 @@ def test_edit_logs_changed_fields(admin):
 
 def test_unknown_record_is_404(admin):
     assert code(admin.patch("/api/admin/maintenance/9", json={"notes": "x"})) == (404, "maintenance_not_found")
+
+
+@pytest.mark.parametrize("status", ["en_route", "on_scene"])
+def test_blocked_vehicle_cannot_go_out_by_any_status(admin, status):
+    admin.post("/api/admin/maintenance", json=BREAKDOWN)
+
+    assert code(admin.patch("/api/vehicles/1", json={"status": status})) == (409, "vehicle_blocked")

@@ -108,6 +108,13 @@ export function ResourceAdmin<T extends Item>(props: Props<T>) {
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const values = read(new FormData(event.currentTarget), fields)
+    if (editing) {
+      // Only what changed: an untouched base or vehicle that is now retired is not re-sent (and refused)
+      const current = editing as Record<string, unknown>
+      for (const key of Object.keys(values)) {
+        if (String(values[key] ?? '') === String(current[key] ?? '')) delete values[key]
+      }
+    }
     if (editing) run(() => update(editing.id, values), (saved) => `Se han guardado los cambios de ${name(saved)}.`)
     else run(() => create(values), (saved) => `Se ha dado de alta ${name(saved)}.`)
   }
@@ -165,6 +172,10 @@ export function ResourceAdmin<T extends Item>(props: Props<T>) {
                     {field.options?.map((option) => (
                       <option key={option.value} value={option.value}>{option.label}</option>
                     ))}
+                    {/* Options list what is in use; without this the browser would show (and save) another one */}
+                    {current && !field.options?.some((option) => String(option.value) === current) && (
+                      <option value={current}>Retirado (id {current})</option>
+                    )}
                   </select>
                 ) : (
                   <input id={fieldId} name={field.name} type={field.type} defaultValue={current}

@@ -70,3 +70,14 @@ vehículo de prueba que quedan retirados al acabar.
 - Enviar un vehículo bloqueado (pasarlo a «en camino») da 409 `vehicle_blocked`. Sí puede
   volver si ya estaba fuera. La web no lo cuenta como libre y dice por qué.
 - Atajo: el «hoy» de la base es el día UTC.
+
+## Pendientes menores (revisión del 16-12-2026)
+
+- Recuperar a una persona no comprueba que su vehículo siga en su base (si el vehículo se movió).
+- `CsvSource` usa el día local para la ITV y la base el día UTC.
+- La tabla de vehículos de administración no se recarga al cambiar personal o mantenimiento, y no
+  muestra el estado ni el bloqueo.
+- Las comprobaciones de base y vehículo van fuera de la transacción (dos administradores a la vez).
+- Recuperar un vehículo sin base dice «base retirada».
+- La API no comprueba la dotación mínima antes de enviar (solo la web).
+- Por decidir: motivo en el registro de las acciones de administración y valores de alta en `*.created`.

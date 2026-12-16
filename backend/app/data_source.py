@@ -37,6 +37,8 @@ def _changed(current: dict, changes: dict) -> dict:
 
 # A vehicle on an emergency cannot be retired
 BUSY_STATUSES = ("en_route", "on_scene", "returning")
+# A blocked vehicle (open breakdown, expired ITV) cannot enter these
+GOING_OUT = ("en_route", "on_scene")
 
 
 def _plan_update(current: dict, changes: dict) -> tuple[dict, str | None]:
@@ -384,7 +386,7 @@ class CsvSource:
         if vehicle["retired_at"] is not None:
             raise Conflict("vehicle_retired")
         self._recount()
-        if status == "en_route" and vehicle["blocked_by"]:
+        if status in GOING_OUT and vehicle["blocked_by"]:
             raise Conflict("vehicle_blocked")
         details = _status_details(vehicle["status"], status, municipality_code)
         vehicle["status"] = status
@@ -765,7 +767,7 @@ class DbSource:
                 return None
             if old["retired_at"] is not None:
                 raise Conflict("vehicle_retired")
-            if status == "en_route" and conn.execute(_VEHICLE_SELECT + " WHERE v.id = %s",
+            if status in GOING_OUT and conn.execute(_VEHICLE_SELECT + " WHERE v.id = %s",
                                                      (vehicle_id,)).fetchone()["blocked_by"]:
                 raise Conflict("vehicle_blocked")
             conn.execute("UPDATE vehicles SET status = %s WHERE id = %s", (status, vehicle_id))

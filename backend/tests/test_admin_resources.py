@@ -148,3 +148,14 @@ def test_vehicle_cannot_be_restored_into_a_retired_base(admin):
     assert code(admin.patch("/api/admin/vehicles/1", json={"retired": False})) == (409, "base_retired")
     # Moving it to a base in use at the same time is fine
     assert admin.patch("/api/admin/vehicles/1", json={"retired": False, "base_id": 2}).status_code == 200
+
+
+def test_municipality_can_be_cleared(admin, source):
+    response = admin.patch("/api/admin/bases/2", json={"municipality_code": None})
+
+    assert response.json()["municipality_code"] is None
+    assert source.audit[-1]["details"] == {"municipality_code": None}
+
+
+def test_empty_municipality_is_422(admin):
+    assert code(admin.post("/api/admin/bases", json={**NEW_BASE, "municipality_code": ""})) == (422, "invalid_request")
