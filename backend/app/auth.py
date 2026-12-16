@@ -52,6 +52,12 @@ def current_user(request: Request, source=Depends(get_source)) -> dict:
     return user
 
 
+def require_admin(user=Depends(current_user)) -> dict:
+    if not user["is_admin"]:
+        raise HTTPException(403, detail={"code": "forbidden", "message": "No tienes permiso para esta acción."})
+    return user
+
+
 @router.post("/login", response_model=User)
 def login(credentials: Credentials, request: Request, response: Response, source=Depends(get_source)):
     # Checked before the password, for existing and unknown usernames alike

@@ -11,6 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import psycopg
+from psycopg import sql
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -24,6 +25,16 @@ DATA_DIR = ROOT / "data"
 
 # What the API may show about a user: never the password hash
 USER_FIELDS = ("id", "username", "first_name", "last_name", "is_admin")
+# What the admin screen shows about a user: still never the hash
+ADMIN_USER_FIELDS = ("id", "username", "first_name", "last_name", "email", "is_admin", "active")
+
+
+class Conflict(Exception):
+    """A unique value is already taken; `code` is the API error code."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
 
 
 def _status_details(old: str, new: str, municipality_code: str | None) -> dict:
@@ -77,9 +88,52 @@ class CsvSource:
     def add_user(self, username: str, password: str, *, is_admin: bool = False, active: bool = True,
                  first_name: str = "Prueba", last_name: str = "Simulada") -> dict:
         user = {"id": len(self._users) + 1, "username": username, "password_hash": hash_password(password),
-                "first_name": first_name, "last_name": last_name, "is_admin": is_admin, "active": active}
+                "first_name": first_name, "last_name": last_name, "email": f"{username.lower()}@example.com",
+                "is_admin": is_admin, "active": active}
         self._users[username] = user
         return user
+
+    def _user_by_id(self, user_id: int) -> dict | None:
+        return next((u for u in self._users.values() if u["id"] == user_id), None)
+
+    def _check_email(self, email: str, user_id: int | None = None) -> None:
+        if any(u["email"] == email and u["id"] != user_id for u in self._users.values()):
+            raise Conflict("email_taken")
+
+    def list_users(self) -> list[dict]:
+        return [{k: u[k] for k in ADMIN_USER_FIELDS} for u in sorted(self._users.values(), key=lambda u: u["id"])]
+
+    def create_user(self, fields: dict, password_hash: str, actor: str) -> dict:
+        if fields["username"] in self._users:
+            raise Conflict("username_taken")
+        self._check_email(fields["email"])
+        user = {**fields, "id": len(self._users) + 1, "password_hash": password_hash}
+        self._users[user["username"]] = user
+        self.log(actor, "user.created", "user", user["id"])
+        return {k: user[k] for k in ADMIN_USER_FIELDS}
+
+    def update_user(self, user_id: int, changes: dict, actor: str) -> dict | None:
+        user = self._user_by_id(user_id)
+        if user is None:
+            return None
+        if "email" in changes:
+            self._check_email(changes["email"], user_id)
+        user.update(changes)
+        self.log(actor, "user.updated", "user", user_id, details=changes or None)
+        return {k: user[k] for k in ADMIN_USER_FIELDS}
+
+    def set_password(self, user_id: int, password_hash: str, actor: str) -> bool:
+        user = self._user_by_id(user_id)
+        if user is None:
+            return False
+        user["password_hash"] = password_hash
+        self._sessions = {k: v for k, v in self._sessions.items() if v["user_id"] != user_id}
+        self.log(actor, "user.password_changed", "user", user_id)
+        return True
+
+    def list_audit(self, actor: str | None = None, limit: int = 200) -> list[dict]:
+        rows = [{"id": i, **e} for i, e in enumerate(self.audit, 1) if actor is None or e["actor"] == actor]
+        return rows[::-1][:limit]
 
     def find_user(self, username: str) -> dict | None:
         return self._users.get(username)
@@ -135,6 +189,13 @@ _LAT_LON = (
     "extensions.st_y(location::extensions.geometry) AS lat, "
     "extensions.st_x(location::extensions.geometry) AS lon"
 )
+
+_USER_SELECT = "SELECT " + ", ".join(ADMIN_USER_FIELDS) + " FROM users"
+
+
+def _taken(error: psycopg.errors.UniqueViolation) -> str:
+    return "username_taken" if "username" in (error.diag.constraint_name or "") else "email_taken"
+
 
 _VEHICLE_SELECT = """
     SELECT v.id, v.call_sign, v.type, v.status, v.base_id, v.min_crew,
@@ -211,6 +272,57 @@ class DbSource:
             reason: str | None = None, details: dict | None = None) -> None:
         with self._connect() as conn:
             self._log(conn, actor, action, entity_type, entity_id, reason, details)
+
+    def list_users(self) -> list[dict]:
+        with self._connect() as conn:
+            return conn.execute(_USER_SELECT + " ORDER BY id").fetchall()
+
+    def create_user(self, fields: dict, password_hash: str, actor: str) -> dict:
+        try:
+            with self._connect() as conn:  # user and audit row in one transaction
+                user = conn.execute(
+                    "INSERT INTO users (username, password_hash, first_name, last_name, email, is_admin, active)"
+                    " VALUES (%(username)s, %(hash)s, %(first_name)s, %(last_name)s, %(email)s, %(is_admin)s, %(active)s)"
+                    " RETURNING " + ", ".join(ADMIN_USER_FIELDS),
+                    {**fields, "hash": password_hash},
+                ).fetchone()
+                self._log(conn, actor, "user.created", "user", user["id"])
+                return user
+        except psycopg.errors.UniqueViolation as error:
+            raise Conflict(_taken(error)) from error
+
+    def update_user(self, user_id: int, changes: dict, actor: str) -> dict | None:
+        # Column names come from the API model (a fixed set), quoted as identifiers anyway
+        assignments = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(k)) for k in changes)
+        try:
+            with self._connect() as conn:
+                if changes:
+                    conn.execute(sql.SQL("UPDATE users SET {} WHERE id = %s").format(assignments),
+                                 [*changes.values(), user_id])
+                user = conn.execute(_USER_SELECT + " WHERE id = %s", (user_id,)).fetchone()
+                if user is None:
+                    return None
+                self._log(conn, actor, "user.updated", "user", user_id, details=changes or None)
+                return user
+        except psycopg.errors.UniqueViolation as error:
+            raise Conflict(_taken(error)) from error
+
+    def set_password(self, user_id: int, password_hash: str, actor: str) -> bool:
+        with self._connect() as conn:
+            if conn.execute("UPDATE users SET password_hash = %s WHERE id = %s RETURNING id",
+                            (password_hash, user_id)).fetchone() is None:
+                return False
+            conn.execute("DELETE FROM sessions WHERE user_id = %s", (user_id,))
+            self._log(conn, actor, "user.password_changed", "user", user_id)
+            return True
+
+    def list_audit(self, actor: str | None = None, limit: int = 200) -> list[dict]:
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT id, occurred_at, actor, action, entity_type, entity_id, reason, details FROM audit_log"
+                " WHERE %(actor)s::text IS NULL OR actor = %(actor)s ORDER BY id DESC LIMIT %(limit)s",
+                {"actor": actor, "limit": limit},
+            ).fetchall()
 
     def failed_logins_since(self, username: str, since: datetime) -> int:
         """Failed logins after `since` and after this username's last good login."""
