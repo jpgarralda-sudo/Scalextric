@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.auth import current_user
-from app.data_source import get_source
+from app.data_source import Conflict, get_source
 
 # Same values as the CHECK constraint on vehicles.status.
 Status = Literal["available", "en_route", "on_scene", "returning", "out_of_service"]
@@ -47,8 +47,12 @@ def change_status(vehicle_id: int, change: StatusChange, source=Depends(get_sour
             m["ine_code"] for m in source.list_municipalities()}:
         raise HTTPException(422, detail={"code": "unknown_municipality",
                                          "message": f"No existe el municipio {change.municipality_code}."})
-    vehicle = source.set_vehicle_status(vehicle_id, change.status, user["username"], change.reason,
-                                        change.municipality_code)
+    try:
+        vehicle = source.set_vehicle_status(vehicle_id, change.status, user["username"], change.reason,
+                                            change.municipality_code)
+    except Conflict as error:  # vehicle_retired
+        raise HTTPException(409, detail={"code": error.code,
+                                         "message": "El vehículo está retirado y no se puede usar."}) from error
     if vehicle is None:
         raise HTTPException(404, detail={"code": "vehicle_not_found",
                                          "message": f"No existe el vehículo {vehicle_id}."})
