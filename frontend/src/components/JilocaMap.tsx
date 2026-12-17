@@ -2,6 +2,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useEffect, useRef } from 'react'
 import { useReference } from '../data/reference'
+import { callTime, isRecent, type Call } from '../types/calls'
 import { incidentTitle, VERIFICATION_LABELS, type Incident } from '../types/incidents'
 import { EVENT_ICON, SHAPES } from './iconShapes'
 
@@ -12,8 +13,20 @@ const TILE_URL =
   '&Format=image/png&TileMatrix={z}&TileCol={x}&TileRow={y}'
 const ATTRIBUTION = 'CC BY 4.0 <a href="https://www.scne.es">scne.es</a>'
 
+// Tooltip from plain text lines: Leaflet would read a string as HTML, and codes or custom types are typed by people
+function textTooltip(lines: string[]) {
+  const element = document.createElement('div')
+  lines.forEach((line, index) => {
+    if (index > 0) element.append(document.createElement('br'))
+    element.append(line)
+  })
+  return element
+}
+
 type Props = {
   incidents: Incident[]
+  calls: Call[]
+  selectedCallId: number | null
   selectedId: number | null
   onSelect: (id: number) => void
   placing: boolean
@@ -36,7 +49,7 @@ function incidentIcon(incident: Incident, selected: boolean) {
   })
 }
 
-export function JilocaMap({ incidents, selectedId, onSelect, placing, onPlace }: Props) {
+export function JilocaMap({ incidents, calls, selectedCallId, selectedId, onSelect, placing, onPlace }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const { bases, municipalities } = useReference()
@@ -65,7 +78,7 @@ export function JilocaMap({ incidents, selectedId, onSelect, placing, onPlace }:
         fillColor: '#17403a',
         fillOpacity: 1,
       })
-        .bindTooltip(town.name, { direction: 'top' })
+        .bindTooltip(textTooltip([town.name]), { direction: 'top' })
         .addTo(layer)
     }
 
@@ -78,7 +91,7 @@ export function JilocaMap({ incidents, selectedId, onSelect, placing, onPlace }:
         fillColor: '#f6c026',
         fillOpacity: 1,
       })
-        .bindTooltip(base.name, { direction: 'top' })
+        .bindTooltip(textTooltip([base.name]), { direction: 'top' })
         .addTo(layer)
     }
 
@@ -94,6 +107,38 @@ export function JilocaMap({ incidents, selectedId, onSelect, placing, onPlace }:
     }
   }, [bases, municipalities])
 
+  // Recent calls at the caller's position. Calls from the exact same point share one dot with a count:
+  // positions are the data's, never spread or moved
+  useEffect(() => {
+    const layer = L.layerGroup().addTo(mapRef.current!)
+    const groups = new Map<string, Call[]>()
+    for (const call of calls) {
+      if (call.caller_lat === null || call.caller_lon === null || !isRecent(call)) continue
+      const key = `${call.caller_lat},${call.caller_lon}`
+      groups.set(key, [...(groups.get(key) ?? []), call])
+    }
+    for (const group of groups.values()) {
+      const selected = group.some((call) => call.id === selectedCallId)
+      const count = group.length > 1 ? `<b>${group.length}</b>` : ''
+      L.marker([group[0].caller_lat!, group[0].caller_lon!], {
+        icon: L.divIcon({
+          className: '',
+          html:
+            `<span class="call-marker${selected ? ' is-selected' : ''}"><svg class="icon" viewBox="0 0 24 24" ` +
+            `aria-hidden="true"><path d="${SHAPES.phone}"/></svg>${count}</span>`,
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
+        }),
+        zIndexOffset: selected ? 500 : -500, // under the incidents unless selected
+      })
+        .bindTooltip(textTooltip(group.map((call) => `${call.code} · ${callTime(call)}`)), { direction: 'top' })
+        .addTo(layer)
+    }
+    return () => {
+      layer.remove()
+    }
+  }, [calls, selectedCallId])
+
   // Incidents: above towns and bases (markers live in their own pane)
   useEffect(() => {
     const layer = L.layerGroup().addTo(mapRef.current!)
@@ -104,7 +149,7 @@ export function JilocaMap({ incidents, selectedId, onSelect, placing, onPlace }:
         icon: incidentIcon(incident, incident.id === selectedId),
         zIndexOffset: incident.id === selectedId ? 1000 : 0,
       })
-        .bindTooltip(`${incident.code} · ${incidentTitle(incident)} · ${state}`, { direction: 'top' })
+        .bindTooltip(textTooltip([`${incident.code} · ${incidentTitle(incident)} · ${state}`]), { direction: 'top' })
         .on('click', () => onSelect(incident.id))
         .addTo(layer)
     }
@@ -132,7 +177,7 @@ export function JilocaMap({ incidents, selectedId, onSelect, placing, onPlace }:
       ref={containerRef}
       className="map"
       role="region"
-      aria-label="Mapa de los municipios del Jiloca, las bases de emergencia y los incidentes"
+      aria-label="Mapa de los municipios del Jiloca, las bases de emergencia, los incidentes y las llamadas"
     />
   )
 }

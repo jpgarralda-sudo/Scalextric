@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
+import { CallPanel } from '../components/CallPanel'
 import { IncidentForm } from '../components/IncidentForm'
 import { IncidentPanel } from '../components/IncidentPanel'
 import { JilocaMap } from '../components/JilocaMap'
 import { SectionList, type Section } from '../components/SectionList'
+import { loadCalls, useCalls } from '../data/calls'
 import { useIncidents } from '../data/incidents'
 import { useReference } from '../data/reference'
 import type { Incident } from '../types/incidents'
 
 const SECTIONS: Section[] = [
-  { icon: 'phone', title: 'Llamadas', description: 'Avisos recibidos y desde dónde se hacen.' },
   { icon: 'road', title: 'Cortes de carretera', description: 'Tramos afectados y su verificación.' },
   { icon: 'truck', title: 'Medios desplegados', description: 'Dónde está cada medio y en qué estado.' },
 ]
@@ -16,6 +17,8 @@ const SECTIONS: Section[] = [
 export function MapPage() {
   const { municipalities, error } = useReference()
   const incidents = useIncidents()
+  const calls = useCalls()
+  const [selectedCallId, setSelectedCallId] = useState<number | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [placing, setPlacing] = useState(false)
   const [point, setPoint] = useState<{ lat: number; lon: number } | null>(null)
@@ -30,6 +33,15 @@ export function MapPage() {
     setPoint(null)
     if (created) setSelectedId(created.id)
   }, [])
+
+  // Calls come and go with time: fetch them again whenever the map opens
+  useEffect(() => {
+    loadCalls()
+  }, [])
+
+  // A selected call that left the list (history hidden) is no longer selected
+  const callId = calls.some((call) => call.id === selectedCallId) ? selectedCallId : null
+  const selectCall = useCallback((id: number | null) => setSelectedCallId(id), [])
 
   // Esc leaves placing mode, like the Cancel button
   useEffect(() => {
@@ -62,6 +74,8 @@ export function MapPage() {
           )}
           <JilocaMap
             incidents={incidents}
+            calls={calls}
+            selectedCallId={callId}
             selectedId={selectedId}
             onSelect={select}
             placing={placing}
@@ -70,10 +84,14 @@ export function MapPage() {
           <p className="map-summary">
             {municipalities.length} municipios del Jiloca. En amarillo, las bases (posición aproximada). Los
             incidentes llevan el icono de su tipo: borde discontinuo si están sin comprobar, continuo si están
-            confirmados. Pasa el ratón o toca un punto para ver su nombre.
+            confirmados. Los teléfonos son las llamadas de las últimas 24 horas, en la posición de quien llama (con un número si
+            varias llegan del mismo punto). Pasa el ratón o toca un punto para ver su nombre.
           </p>
         </div>
-        <IncidentPanel selectedId={selectedId} onSelect={select} onNew={() => setPlacing(true)} placing={placing} />
+        <div className="map-side">
+          <IncidentPanel selectedId={selectedId} onSelect={select} onNew={() => setPlacing(true)} placing={placing} />
+          <CallPanel selectedId={callId} onSelect={selectCall} />
+        </div>
       </div>
       {point && <IncidentForm point={point} onDone={done} />}
       <SectionList sections={SECTIONS} />
