@@ -366,6 +366,16 @@ class CsvSource:
         self.log(actor, "call.received", "call", call["id"])
         return dict(call)
 
+    def seed_calls(self, calls: list[dict], actor: str, reason: str | None) -> int:
+        """All or nothing: any code already taken stops the whole load."""
+        taken = {c["code"] for c in self._calls}
+        if any(call["code"] in taken for call in calls):
+            raise Conflict("seed_already_loaded")
+        for call in calls:
+            self.create_call(call, actor)
+        self.log(actor, "calls.seeded", "call", reason=reason, details={"count": len(calls)})
+        return len(calls)
+
     def list_maintenance(self) -> list[dict]:
         return [dict(m) for m in self._maintenance.values()]
 
@@ -739,6 +749,22 @@ class DbSource:
                 return conn.execute(_CALL_SELECT + " WHERE id = %s", (call_id,)).fetchone()
         except psycopg.errors.UniqueViolation as error:
             raise Conflict(_taken(error)) from error
+
+    def seed_calls(self, calls: list[dict], actor: str, reason: str | None) -> int:
+        """All or nothing: one transaction, so a code already taken rolls back the whole load."""
+        try:
+            with self._connect() as conn:
+                for call in calls:
+                    call_id = conn.execute(
+                        "INSERT INTO calls (code, received_at, text, caller_location)"
+                        " VALUES (%(code)s, %(received_at)s, %(text)s, " + _POINT + ") RETURNING id",
+                        {**call, "lat": call["caller_lat"], "lon": call["caller_lon"]},
+                    ).fetchone()["id"]
+                    self._log(conn, actor, "call.received", "call", call_id)
+                self._log(conn, actor, "calls.seeded", "call", reason=reason, details={"count": len(calls)})
+                return len(calls)
+        except psycopg.errors.UniqueViolation as error:
+            raise Conflict("seed_already_loaded") from error
 
     def list_maintenance(self) -> list[dict]:
         with self._connect() as conn:

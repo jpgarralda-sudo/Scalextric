@@ -7,7 +7,8 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.auth import current_user
+from app import call_seed
+from app.auth import current_user, require_admin
 from app.data_source import Conflict, get_source
 
 MADRID = ZoneInfo("Europe/Madrid")
@@ -62,3 +63,23 @@ def receive_call(new: NewCall, source=Depends(get_source), user=Depends(current_
     except Conflict as error:
         raise HTTPException(409, detail={"code": error.code,
                                          "message": f"Ya existe una llamada con el código {new.code}."}) from error
+
+
+# Loading the scripted test calls is an admin action
+admin_router = APIRouter(prefix="/api/admin/calls", tags=["admin"], dependencies=[Depends(require_admin)])
+
+
+class SeedRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+
+
+@admin_router.post("/seed", status_code=201)
+def seed_calls(body: SeedRequest, source=Depends(get_source), user=Depends(require_admin)) -> dict[str, int]:
+    calls = call_seed.build_seed(call_seed.load_script(), call_seed.now())
+    try:
+        return {"count": source.seed_calls(calls, user["username"], body.reason)}
+    except Conflict as error:
+        raise HTTPException(409, detail={"code": error.code,
+                                         "message": "Las llamadas de prueba ya se han cargado en este minuto."}) from error

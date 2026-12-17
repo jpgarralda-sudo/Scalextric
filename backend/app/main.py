@@ -19,6 +19,7 @@ app.include_router(reference.router, dependencies=[Depends(auth.current_user)])
 app.include_router(vehicles.router, dependencies=[Depends(auth.current_user)])
 app.include_router(incidents.router, dependencies=[Depends(auth.current_user)])
 app.include_router(calls.router, dependencies=[Depends(auth.current_user)])
+app.include_router(calls.admin_router)
 
 
 @app.exception_handler(RequestValidationError)
