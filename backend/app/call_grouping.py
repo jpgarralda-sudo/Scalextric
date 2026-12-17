@@ -14,17 +14,20 @@ from zoneinfo import ZoneInfo
 
 import anthropic
 from anthropic import Anthropic
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from app.call_extraction import ExtractedCall, ExtractionError, extract_call
 from app.candidates import Candidate, find_candidates
 from app.data_source import Conflict
 from app.claude_client import parse_with_claude
-from app.triangulation import Sighting, locate_fire
+from app.triangulation import Sighting, locate_fire, sight_offset_m
 
 MADRID = ZoneInfo("Europe/Madrid")
 
 SEEN = {"smoke", "flames", "smell"}
+# A line of sight passing further than this from an incident's estimated point is another fire.
+# Measured on data/calls.json: calls of the same fire pass within 0.45 km, calls of another at 2.5 km or more.
+MAX_SIGHT_OFFSET_M = 1500
 
 
 def classify(extraction: ExtractedCall) -> Literal["fire", "road_closure"]:
@@ -38,9 +41,15 @@ def _plain(text: str) -> str:
 
 
 def find_municipality(name: str | None, municipalities: list[dict]) -> dict | None:
+    """The municipality named exactly, or else the longest one whose name appears as words in the place."""
     if not name:
         return None
-    return next((m for m in municipalities if _plain(m["name"]) == _plain(name.strip())), None)
+    place = _plain(name.strip())
+    exact = next((m for m in municipalities if _plain(m["name"]) == place), None)
+    if exact:
+        return exact
+    inside = [m for m in municipalities if f" {_plain(m['name'])} " in f" {place} "]
+    return max(inside, key=lambda m: len(m["name"]), default=None)
 
 
 def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -51,6 +60,25 @@ def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 def nearest_municipality(lat: float, lon: float, municipalities: list[dict]) -> str:
     return min(municipalities, key=lambda m: _km((lat, lon), (m["lat"], m["lon"])))["name"]
+
+
+def consistent_candidates(call: dict, candidates: list[Candidate], incidents: list[dict]) -> list[Candidate]:
+    """Drop candidates whose estimated point is far from the call's line of sight.
+
+    Only a point is checked: a zone or an unlocated incident is too vague, and a call without a
+    direction says nothing. Those stay for Claude to decide.
+    """
+    if call["observed_bearing"] is None or call["caller_lat"] is None:
+        return candidates
+    sight = Sighting(call["caller_lat"], call["caller_lon"], float(call["observed_bearing"]))
+    by_id = {i["id"]: i for i in incidents}
+
+    def far(candidate: Candidate) -> bool:
+        incident = by_id[candidate.incident_id]
+        return (incident["lat"] is not None and incident["radius_m"] == 0
+                and sight_offset_m(sight, incident["lat"], incident["lon"]) > MAX_SIGHT_OFFSET_M)
+
+    return [c for c in candidates if not far(c)]
 
 
 def estimate_location(incident: dict, calls: list[dict],
@@ -139,8 +167,12 @@ def recalculate(source, incident_id: int) -> None:
     incident = _find(source.list_incidents(include_closed=True), incident_id)
     if incident is None or incident["origin"] != "ai":
         return
-    place = estimate_location(incident, source.list_calls(include_history=True), source.list_municipalities())
-    source.relocate_incident(incident_id, *(place or (None, None, None)), actor=AI)
+    towns = source.list_municipalities()
+    place = estimate_location(incident, source.list_calls(include_history=True), towns)
+    # A fire's municipality is where its estimated position falls, not where the first caller was
+    municipality = (nearest_municipality(place[0], place[1], towns) if place and incident["event_type"] == "fire"
+                    else incident["municipality"])
+    source.relocate_incident(incident_id, *(place or (None, None, None)), actor=AI, municipality=municipality)
 
 
 def _decide(source, call: dict, extraction: ExtractedCall, calls: list[dict],
@@ -158,7 +190,7 @@ def _decide(source, call: dict, extraction: ExtractedCall, calls: list[dict],
         return (same["id"], new, SAME_CLOSURE) if same else (None, new, NEW_CLOSURE)
     new |= {"event_type": "fire", "municipality": None if call["caller_lat"] is None
             else nearest_municipality(call["caller_lat"], call["caller_lon"], towns)}
-    candidates = find_candidates(call, incidents, calls)
+    candidates = consistent_candidates(call, find_candidates(call, incidents, calls), incidents)
     if not candidates:
         return None, new, NEW_FIRE
     choice = choose_incident(call, extraction, candidates, incidents, calls, client)
@@ -182,7 +214,7 @@ def group_call(source, call_id: int, requested_by: str, client: Anthropic | None
         call = {**call, "extraction": extraction.model_dump(mode="json"), "observed_bearing": extraction.bearing}
         calls = [call if c["id"] == call_id else c for c in calls]
         incident_id, fields, reason = _decide(source, call, extraction, calls, client)
-    except (ExtractionError, GroupingError, anthropic.APIError, RuntimeError) as error:
+    except (ExtractionError, GroupingError, ValidationError, anthropic.APIError, RuntimeError) as error:
         source.log(AI, "call.grouping_failed", "call", call_id,
                    details={"error": f"{type(error).__name__}: {error}", "requested_by": requested_by})
         raise GroupingError(str(error)) from error

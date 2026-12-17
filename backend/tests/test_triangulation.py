@@ -151,3 +151,23 @@ def test_crossing_14_km_from_a_caller_is_valid():
 def test_empty_list_is_an_error():
     with pytest.raises(ValueError):
         locate_fire([])
+
+
+# --- How far a line of sight passes from a point (call grouping) ---
+
+from app.triangulation import sight_offset_m  # noqa: E402
+
+
+def test_offset_of_point_ahead_on_the_line_is_zero():
+    assert sight_offset_m(Sighting(41.0, -1.3, 90), 41.0, -1.25) == pytest.approx(0, abs=1)
+
+
+def test_offset_is_perpendicular_distance_for_a_point_ahead():
+    # 1 km north of a line looking east
+    offset = sight_offset_m(Sighting(41.0, -1.3, 90), 41.0 + 1000 / 111_195, -1.25)
+    assert offset == pytest.approx(1000, rel=0.01)
+
+
+def test_offset_of_point_behind_is_distance_to_caller():
+    offset = sight_offset_m(Sighting(41.0, -1.3, 90), 41.0, -1.3 - 2000 / (111_195 * math.cos(math.radians(41))))
+    assert offset == pytest.approx(2000, rel=0.01)

@@ -160,3 +160,34 @@ def test_choice_request_has_text_as_data_and_no_coordinates():
     assert SCRIPT["C05"]["text"] in message and SCRIPT["C01"]["text"] in message
     assert '<incident id="2"' in message
     assert "41.0" not in message and "-1.3" not in message
+
+
+# --- Fixes after the real run ---
+
+from app.call_grouping import consistent_candidates  # noqa: E402
+
+
+def test_find_municipality_inside_a_longer_place(towns):
+    assert find_municipality("carretera de Báguena", towns)["name"] == "Báguena"
+    assert find_municipality("la carretera de San Martín del Río", towns)["name"] == "San Martín del Río"
+
+
+def test_candidate_point_far_from_line_of_sight_is_dropped():
+    # C04 looks east from San Martín del Río; the Báguena fire (point near F1) is 3.5 km off that line
+    point = {"id": 1, "lat": F1[0], "lon": F1[1], "radius_m": 0}
+    assert consistent_candidates(call("C04", None, 90), [Candidate(1, 3.7)], [point]) == []
+
+
+def test_candidate_point_on_line_of_sight_is_kept():
+    point = {"id": 1, "lat": F1[0], "lon": F1[1], "radius_m": 0}
+    kept = consistent_candidates(call("C05", None, 135), [Candidate(1, 0.3)], [point])
+    assert kept == [Candidate(1, 0.3)]
+
+
+def test_zone_and_unlocated_candidates_and_calls_without_bearing_are_kept():
+    zone = {"id": 1, "lat": F1[0], "lon": F1[1], "radius_m": 3000}
+    unlocated = {"id": 2, "lat": None, "lon": None, "radius_m": None}
+    candidates = [Candidate(1, 3.7), Candidate(2, None)]
+    assert consistent_candidates(call("C04", None, 90), candidates, [zone, unlocated]) == candidates
+    point = {"id": 1, "lat": F1[0], "lon": F1[1], "radius_m": 0}
+    assert consistent_candidates(call("C10", None, None), [Candidate(1, 3.0)], [point]) == [Candidate(1, 3.0)]

@@ -83,6 +83,15 @@ def _default_radius(fields: dict) -> float | None:
     return None if fields.get("lat") is None else 0
 
 
+def _relocation(incident: dict, lat, lon, radius_m, municipality: str | None) -> dict | None:
+    """audit_log details of moving an incident, or None if nothing changes. municipality None keeps it."""
+    old, new = [incident["lat"], incident["lon"], incident["radius_m"]], [lat, lon, radius_m]
+    details = {"from": old, "to": new} if old != new else {}
+    if municipality and municipality != incident["municipality"]:
+        details["municipality"] = [incident["municipality"], municipality]
+    return details or None
+
+
 def _as_json(details: dict | None) -> dict | None:
     """audit_log details as stored in jsonb: dates become ISO text."""
     return json.loads(json.dumps(details, default=str)) if details else None
@@ -486,12 +495,12 @@ class CsvSource:
         return dict(incident)
 
     def relocate_incident(self, incident_id: int, lat: float | None, lon: float | None, radius_m: float | None,
-                          actor: str) -> None:
+                          actor: str, municipality: str | None = None) -> None:
         incident = self._incidents[incident_id]
-        old, new = [incident["lat"], incident["lon"], incident["radius_m"]], [lat, lon, radius_m]
-        if old != new:
-            incident.update(lat=lat, lon=lon, radius_m=radius_m)
-            self.log(actor, "incident.relocated", "incident", incident_id, details={"from": old, "to": new})
+        details = _relocation(incident, lat, lon, radius_m, municipality)
+        if details:
+            incident.update(lat=lat, lon=lon, radius_m=radius_m, municipality=municipality or incident["municipality"])
+            self.log(actor, "incident.relocated", "incident", incident_id, details=details)
 
     def _call(self, call_id: int) -> dict | None:
         return next((c for c in self._calls if c["id"] == call_id), None)
@@ -870,15 +879,17 @@ class DbSource:
             return conn.execute(_INCIDENT_SELECT + " WHERE id = %s", (incident_id,)).fetchone()
 
     def relocate_incident(self, incident_id: int, lat: float | None, lon: float | None, radius_m: float | None,
-                          actor: str) -> None:
+                          actor: str, municipality: str | None = None) -> None:
         with self._connect() as conn:
             current = conn.execute(_INCIDENT_SELECT + " WHERE id = %s FOR UPDATE", (incident_id,)).fetchone()
-            old, new = [current["lat"], current["lon"], current["radius_m"]], [lat, lon, radius_m]
-            if old == new:
+            details = _relocation(current, lat, lon, radius_m, municipality)
+            if not details:
                 return
-            conn.execute("UPDATE incidents SET estimated_zone = " + _POINT + ", estimated_radius_m = %(radius_m)s"
-                         " WHERE id = %(id)s", {"lat": lat, "lon": lon, "radius_m": radius_m, "id": incident_id})
-            self._log(conn, actor, "incident.relocated", "incident", incident_id, details={"from": old, "to": new})
+            conn.execute("UPDATE incidents SET estimated_zone = " + _POINT + ", estimated_radius_m = %(radius_m)s,"
+                         " municipality = %(municipality)s WHERE id = %(id)s",
+                         {"lat": lat, "lon": lon, "radius_m": radius_m, "id": incident_id,
+                          "municipality": municipality or current["municipality"]})
+            self._log(conn, actor, "incident.relocated", "incident", incident_id, details=details)
 
     def save_extraction(self, call_id: int, extraction: dict, bearing: float | None) -> None:
         with self._connect() as conn:

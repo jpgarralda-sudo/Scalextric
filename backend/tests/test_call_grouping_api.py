@@ -87,7 +87,8 @@ def test_first_fire_call_opens_ai_incident_without_asking_claude(client):
     incident = incidents(client)[call["incident_id"]]
     assert (incident["origin"], incident["created_by"]) == ("ai", "ai")
     assert (incident["event_type"], incident["verification_status"]) == ("fire", "unverified")
-    assert incident["municipality"] == "Báguena" and incident["description"] == SCRIPT["C01"]["text"]
+    # The zone is centred 3 km ESE of Báguena, which is nearer Burbáguena: the municipality follows the estimate
+    assert incident["municipality"] == "Burbáguena" and incident["description"] == SCRIPT["C01"]["text"]
     assert incident["radius_m"] > 0  # one direction only: a zone, not a point
 
 
@@ -242,3 +243,38 @@ def test_move_rejects_unknown_fields(client):
     call_id = receive(client, "C01")
     response = client.put(f"/api/calls/{call_id}/incident", json={"incident_id": None, "actor": "x"})
     assert_error(response, 422, "invalid_request")
+
+
+# --- Fixes after the real run and the review ---
+
+EXTRACTED |= {
+    "C04": {"caller_place": "San Martín del Río", "direction": "E", "bearing": 90.0, "observed": ["smoke"]},
+    "C15": {"target_place": "carretera de Báguena", "observed": ["road_closure"], "secondhand": True},
+}
+
+
+def test_call_whose_line_of_sight_misses_the_fire_opens_another(client, monkeypatch):
+    monkeypatch.setattr(call_grouping, "choose_incident",
+                        lambda call, extraction, candidates, *a, **k: GroupingChoice(
+                            incident_id=candidates[0].incident_id, reason="Mismo humo."))
+    first = group(client, receive(client, "C03")).json()
+    group(client, receive(client, "C14"))  # now a point near F1
+    other = group(client, receive(client, "C04")).json()  # looks east from San Martín: misses F1 by 3.5 km
+    assert other["incident_id"] != first["incident_id"]
+    assert other["grouping_reason"] == "Sin incidentes cercanos: incidente nuevo."
+
+
+def test_invalid_ai_output_is_a_502(client, source, monkeypatch):
+    def invalid(text, client=None):
+        return GroupingChoice.model_validate({})  # raises pydantic.ValidationError
+
+    monkeypatch.setattr(call_grouping, "extract_call", invalid)
+    call_id = receive(client, "C01")
+    assert_error(group(client, call_id), 502, "ai_failed")
+    assert source.list_audit()[0]["action"] == "call.grouping_failed"
+
+
+def test_ai_fire_municipality_follows_the_estimated_position(client):
+    # The caller is in Burbáguena; the zone is centred 3 km north of it, which is nearer Báguena
+    call = group(client, receive(client, "C03")).json()
+    assert incidents(client)[call["incident_id"]]["municipality"] == "Báguena"
