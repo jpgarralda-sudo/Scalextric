@@ -75,11 +75,13 @@ jobs:
 
   # ---------------------------------------------------------------
   # JOB: version-check
-  # Consulta la API v2 de Harbor para verificar que la etiqueta
-  # v{version} NO existe ya. Si existe, falla antes del build.
+  # Bloquea el build SOLO si la versión ya está completamente publicada:
+  # imágenes en Harbor (backend Y frontend) Y tag en GitHub.
+  # Si falta cualquiera de las dos condiciones, el build puede continuar
+  # y sobreescribirá lo que ya exista.
   # ---------------------------------------------------------------
   version-check:
-    name: Comprobar version en Harbor
+    name: Comprobar versión
     needs: extract-version
     runs-on: ubuntu-latest
     env:
@@ -87,11 +89,14 @@ jobs:
       HARBOR_URL: ${{ vars.HARBOR_URL }}
       HARBOR_PROJECT: ${{ vars.HARBOR_PROJECT }}
     steps:
-      - name: Verificar que v${{ needs.extract-version.outputs.version }} no existe en Harbor
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Verificar estado de v${{ needs.extract-version.outputs.version }}
         run: |
           set -euo pipefail
 
-          check_image() {
+          check_harbor() {
             local repo="$1"
             local url="https://${HARBOR_URL}/v2/${HARBOR_PROJECT}/${repo}/manifests/${VERSION}"
             local code
@@ -108,20 +113,41 @@ jobs:
             echo "$code"
           }
 
-          BACKEND_CODE=$(check_image  "scalextric-backend")
-          FRONTEND_CODE=$(check_image "scalextric-frontend")
+          BACKEND_CODE=$(check_harbor "scalextric-backend")
+          FRONTEND_CODE=$(check_harbor "scalextric-frontend")
 
-          echo "Backend  ${VERSION}: HTTP ${BACKEND_CODE}"
-          echo "Frontend ${VERSION}: HTTP ${FRONTEND_CODE}"
+          # Las imágenes están en Harbor si AMBAS devuelven 200
+          if [ "$BACKEND_CODE" = "200" ] && [ "$FRONTEND_CODE" = "200" ]; then
+            HARBOR_EXISTS=true
+          else
+            HARBOR_EXISTS=false
+          fi
 
-          if [ "$BACKEND_CODE" = "200" ] || [ "$FRONTEND_CODE" = "200" ]; then
+          # El tag Git existe si está en el remoto
+          if git ls-remote --exit-code origin "refs/tags/${VERSION}" > /dev/null 2>&1; then
+            GITHUB_TAG_EXISTS=true
+          else
+            GITHUB_TAG_EXISTS=false
+          fi
+
+          echo "Harbor backend  ${VERSION}: HTTP ${BACKEND_CODE}"
+          echo "Harbor frontend ${VERSION}: HTTP ${FRONTEND_CODE}"
+          echo "Harbor (ambas):  ${HARBOR_EXISTS}"
+          echo "GitHub tag:      ${GITHUB_TAG_EXISTS}"
+
+          # Bloquear SOLO cuando la versión está completamente publicada
+          if [ "$HARBOR_EXISTS" = "true" ] && [ "$GITHUB_TAG_EXISTS" = "true" ]; then
             echo ""
-            echo "ERROR: La version ${VERSION} ya existe en Harbor."
-            echo "  â†’ Incrementa \"version\" en frontend/package.json y vuelve a lanzar el pipeline."
+            echo "ERROR: La versión ${VERSION} ya está completamente publicada (Harbor + GitHub tag)."
+            echo "  → Incrementa \"version\" en frontend/package.json para publicar una nueva versión."
             exit 1
           fi
 
-          echo "OK â€” ${VERSION} no existe en Harbor. Procediendo con el build."
+          echo ""
+          echo "OK — ${VERSION} no está completamente publicada. Procediendo con el build."
+          [ "$HARBOR_EXISTS"      = "true" ] && echo "  · Harbor: imágenes existentes, se sobreescribirán."
+          [ "$GITHUB_TAG_EXISTS"  = "true" ] && echo "  · GitHub tag: ya existe, se actualizará."
+          true
 
   # ---------------------------------------------------------------
   # JOB: build-backend

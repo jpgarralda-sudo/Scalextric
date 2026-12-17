@@ -55,7 +55,7 @@ jobs:
       - name: Checkout del repositorio
         uses: actions/checkout@v4
 
-      - name: Crear y publicar tag v${{ needs.build-push.outputs.version }}
+      - name: Crear o actualizar tag v${{ needs.build-push.outputs.version }}
         run: |
           VERSION="${{ needs.build-push.outputs.version }}"
           TAG="v${VERSION}"
@@ -63,15 +63,17 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
+          # Si el tag existe lo borramos del remoto antes de recrearlo
+          # (el build-push.yml solo llega aquí si las imágenes Harbor o el tag faltan,
+          # nunca cuando ambos ya existen)
           if git ls-remote --exit-code origin "refs/tags/${TAG}" > /dev/null 2>&1; then
-            echo "ERROR: El tag ${TAG} ya existe en el repositorio."
-            echo "Incrementa la versión en frontend/package.json antes de volver a lanzar el pipeline."
-            exit 1
+            echo "Tag ${TAG} ya existe en remoto, se actualizará."
+            git push origin ":refs/tags/${TAG}"
           fi
 
           git tag -a "${TAG}" -m "Release ${TAG} — $(date -u '+%Y-%m-%d %H:%M UTC')"
           git push origin "${TAG}"
-          echo "Tag ${TAG} creado y publicado."
+          echo "Tag ${TAG} creado/actualizado."
 
   deploy:
     name: Deploy
