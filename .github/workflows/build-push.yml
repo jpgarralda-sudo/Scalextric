@@ -39,13 +39,16 @@ on:
   workflow_call:
     outputs:
       version:
-        description: "version semÃ¡ntica extraÃ­da de package.json (sin la v)"
+        description: "Versión semántica extraída de package.json (sin la v)"
         value: ${{ jobs.extract-version.outputs.version }}
     secrets:
       HARBOR_USERNAME:
         required: true
       HARBOR_PASSWORD:
         required: true
+
+permissions:
+  contents: write  # necesario para crear el tag Git en el job create-tag
 
 concurrency:
   group: build-${{ github.ref }}
@@ -264,3 +267,37 @@ jobs:
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
 
+
+  # ---------------------------------------------------------------
+  # JOB: create-tag
+  # Crea o actualiza el tag Git v{version} tras un build exitoso.
+  # Solo se ejecuta en push/workflow_dispatch (no cuando ci-cd.yml
+  # llama a este workflow como workflow_call, para evitar duplicados).
+  # ---------------------------------------------------------------
+  create-tag:
+    name: Crear tag Git
+    if: github.event_name != 'workflow_call'
+    needs: [extract-version, build-backend, build-frontend]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Crear o actualizar tag v${{ needs.extract-version.outputs.version }}
+        run: |
+          VERSION="${{ needs.extract-version.outputs.version }}"
+          TAG="v${VERSION}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code origin "refs/tags/${TAG}" > /dev/null 2>&1; then
+            echo "Tag ${TAG} ya existe, se actualizara."
+            git push origin ":refs/tags/${TAG}"
+          fi
+
+          git tag -a "${TAG}" -m "Release ${TAG} — $(date -u '+%Y-%m-%d %H:%M UTC')"
+          git push origin "${TAG}"
+          echo "Tag ${TAG} creado/actualizado."
