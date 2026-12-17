@@ -274,33 +274,46 @@ ellos). 409 `incident_closed` si está cerrado; 409 `same_status` si ya tiene es
 `reason` obligatorio. 409 `incident_closed` al cerrar uno cerrado; 409 `incident_open` al reabrir uno
 abierto. Todo queda en `audit_log`: `incident.created`, `.verified`, `.closed`, `.reopened`.
 
-## 5. Cortes de carretera (T33)
+## 5. Cortes de carretera (T33, implementado)
+
+Cualquier usuario con sesión. El autor de cada acción es el usuario de la sesión; no se envía `actor`.
+De momento son independientes de los incidentes `road_closure` que crea la agrupación de llamadas.
 
 ### POST /api/road-closures
 
 ```json
-{ "description": "Carretera de Báguena cortada por el fuego", "segment": null, "call_id": 2, "actor": "OP-01" }
+{ "description": "Carretera de Báguena cortada por el fuego",
+  "segment": { "type": "LineString", "coordinates": [[-1.2952, 40.9139], [-1.3586, 41.0408]] },
+  "call_id": 2 }
 ```
 
-Salida (201): el corte, con `verification_status: "unverified"`.
+`description` obligatoria (máx. 500). `segment` y `call_id` opcionales. `segment` es un GeoJSON
+`LineString` con al menos dos puntos en orden `[lon, lat]`, solo números. Salida (201): el corte, con
+`verification_status: "unverified"`. 422 `outside_area` si algún punto queda fuera de la comarca
+(más unos 10 km): se rechaza el tramo entero; 422 `unknown_call` si la llamada no existe.
 
 ### GET /api/road-closures
 
 ```json
-[{ "id": 1, "description": "Carretera de Báguena cortada por el fuego", "segment": null,
+[{ "id": 1, "description": "Carretera de Báguena cortada por el fuego",
+   "segment": { "type": "LineString", "coordinates": [[-1.2952, 40.9139], [-1.3586, 41.0408]] },
    "call_id": 2, "verification_status": "unverified", "verification_source": null,
-   "verified_by": null, "verified_at": null }]
+   "verified_by": null, "verified_at": null, "created_at": "2026-12-17T10:05:00+01:00" }]
 ```
 
-`segment`, cuando existe, es un GeoJSON `LineString`.
+Del más reciente al más antiguo.
 
 ### POST /api/road-closures/{id}/verification
 
 ```json
-{ "status": "dismissed", "source": "Patrulla en la carretera", "actor": "OP-01" }
+{ "status": "dismissed", "reason": "La patrulla ve la carretera abierta" }
 ```
 
-Salida: el corte actualizado.
+Mismas reglas que los incidentes: confirmar exige `source`; descartar (`dismissed`) o volver a
+`unverified` exigen `reason` (422 sin ellos). Salida: el corte actualizado. 404 `road_closure_not_found`;
+409 `same_status`. En `audit_log`: `road_closure.created` y `road_closure.verified`.
+
+Pendiente: cerrar y reabrir cortes.
 
 ## 6. Medios desplegados (T35)
 
