@@ -3,7 +3,7 @@
 Claude only extracts: it gets no tools, so it cannot create, confirm or store anything.
 Coordinates are not extracted here; looking places up in the gazetteer is T39.
 """
-
+import re
 import unicodedata
 from typing import Literal
 
@@ -72,7 +72,11 @@ def _in_text(place: str | None, text: str) -> str | None:
     """Keep a place only if it is literally in the call, so Claude cannot add one."""
     def norm(s: str) -> str:
         return unicodedata.normalize("NFC", s).casefold()
-    return place if place and norm(place) in norm(text) else None
+    if not place:
+        return None
+    # (?<!\w) and (?!\w): no letter right before or after, so it must be a whole word
+    pattern = rf"(?<!\w){re.escape(norm(place))}(?!\w)"
+    return place if re.search(pattern, norm(text)) else None
 
 
 def extract_call(text: str, client: Anthropic | None = None) -> ExtractedCall:
