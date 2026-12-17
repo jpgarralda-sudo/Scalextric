@@ -54,6 +54,7 @@ export function IncidentPanel({ selectedId, onSelect, onNew, placing }: Props) {
   const selected = incidents.find((incident) => incident.id === selectedId) ?? null
 
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
   const [action, setAction] = useState<Action | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -61,6 +62,7 @@ export function IncidentPanel({ selectedId, onSelect, onNew, placing }: Props) {
   function open(next: Action) {
     setAction(next)
     setActionError(null)
+    formRef.current?.reset() // a source typed for another action must not become this one's reason
     dialogRef.current?.showModal()
   }
 
@@ -169,7 +171,7 @@ export function IncidentPanel({ selectedId, onSelect, onNew, placing }: Props) {
       )}
 
       <dialog ref={dialogRef} aria-labelledby="incident-action-title" onClose={() => setAction(null)}>
-        <form onSubmit={submit}>
+        <form ref={formRef} onSubmit={submit}>
           <h1 id="incident-action-title">
             {action && selected && `${ACTIONS[action].title} ${selected.code}`}
           </h1>

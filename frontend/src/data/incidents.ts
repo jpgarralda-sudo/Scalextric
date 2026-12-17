@@ -58,7 +58,12 @@ async function send(url: string, body: object): Promise<Incident | string> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     })
-    if (!response.ok) return await errorMessage(response)
+    if (!response.ok) {
+      const message = await errorMessage(response)
+      // 409/404: someone else changed it meanwhile, so show what the server has now
+      if (response.status === 409 || response.status === 404) await loadIncidents()
+      return message
+    }
     const saved: Incident = await response.json()
     await loadIncidents()
     return saved
