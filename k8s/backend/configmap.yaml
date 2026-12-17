@@ -1,0 +1,33 @@
+# =================================================================
+# k8s/backend/configmap.yaml
+#
+# Variables de configuración NO sensibles del backend.
+# Los valores sensibles (DATABASE_URL, ANTHROPIC_API_KEY) van en
+# k8s/backend/secret.example.yaml, nunca aquí.
+#
+# CÓMO ACTUALIZAR
+# ---------------
+# 1. Edita los valores necesarios.
+# 2. kubectl apply -f k8s/backend/configmap.yaml
+# 3. Reinicia el Deployment para que los pods lean los nuevos valores:
+#    kubectl rollout restart deployment/scalextric-backend -n scalextric
+# =================================================================
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: scalextric-backend-config
+  namespace: scalextric
+  labels:
+    app.kubernetes.io/name: scalextric-backend
+data:
+  # Fuente de datos: "csv" (ficheros CSV del repositorio, en memoria)
+  # o "db" (Supabase, requiere DATABASE_URL en el Secret)
+  DATA_SOURCE: "csv"
+
+  # Orígenes permitidos por CORS.
+  # IMPORTANTE: sustituye scalextric.example.com por tu dominio real.
+  # En producción con Ingress el frontend y la API comparten dominio,
+  # así que el navegador no hace peticiones cross-origin; esta variable
+  # cubre el caso de acceso directo al backend desde otros clientes.
+  CORS_ORIGINS: "https://scalextric.example.com"

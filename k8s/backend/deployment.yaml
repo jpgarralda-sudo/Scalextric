@@ -1,0 +1,110 @@
+# =================================================================
+# k8s/backend/deployment.yaml
+#
+# Deployment de la API FastAPI.
+#
+# IMPORTANTE: antes de aplicar este fichero por primera vez:
+# 1. Sustituye YOUR_HARBOR_URL/YOUR_HARBOR_PROJECT por tus valores reales.
+# 2. Crea el Secret de Harbor para que K8s pueda descargar la imagen:
+#    kubectl create secret docker-registry harbor-credentials \
+#      --docker-server=YOUR_HARBOR_URL \
+#      --docker-username=USUARIO \
+#      --docker-password=CONTRASEÑA \
+#      -n scalextric
+# 3. Crea el Secret de la aplicación (ver secret.example.yaml).
+# 4. Aplica el ConfigMap: kubectl apply -f k8s/backend/configmap.yaml
+# 5. Aplica este fichero: kubectl apply -f k8s/backend/deployment.yaml
+#
+# ACTUALIZACIÓN DE IMAGEN
+# -----------------------
+# El workflow deploy.yml actualiza la imagen automáticamente.
+# Para actualizar manualmente:
+#   kubectl set image deployment/scalextric-backend \
+#     scalextric-backend=core.diegomartinezmachin.com/scalextric/scalextric-backend:NUEVA_TAG \
+#     -n scalextric
+# =================================================================
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scalextric-backend
+  namespace: scalextric
+  labels:
+    app.kubernetes.io/name: scalextric-backend
+    app.kubernetes.io/component: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: scalextric-backend
+  template:
+    metadata:
+      labels:
+        app: scalextric-backend
+        app.kubernetes.io/name: scalextric-backend
+    spec:
+      # Autenticación con Harbor para descargar la imagen
+      imagePullSecrets:
+        - name: harbor-credentials
+
+      containers:
+        - name: scalextric-backend
+          # IMPORTANTE: sustituye los placeholders por tus valores reales.
+          # El workflow deploy.yml actualiza esta imagen en cada despliegue.
+          image: core.diegomartinezmachin.com/scalextric/scalextric-backend:latest
+          # Always: fuerza re-pull en cada restart (útil con la etiqueta latest)
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8001
+              name: http
+
+          # Variables de configuración no sensibles
+          envFrom:
+            - configMapRef:
+                name: scalextric-backend-config
+
+          # Variables sensibles inyectadas individualmente desde el Secret
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: scalextric-backend-secret
+                  key: DATABASE_URL
+                  # optional: true permite arrancar con DATA_SOURCE=csv sin el Secret de BD
+                  optional: true
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: scalextric-backend-secret
+                  key: ANTHROPIC_API_KEY
+                  optional: true
+
+          # Liveness: reinicia el pod si la API deja de responder
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8001
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            failureThreshold: 3
+
+          # Readiness: el pod no recibe tráfico hasta que la API responda
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8001
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+
+          # Recursos: valores conservadores para un entorno de simulación
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+
+      # Reiniciar siempre si el pod falla
+      restartPolicy: Always

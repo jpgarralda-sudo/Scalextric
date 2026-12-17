@@ -1,3 +1,5 @@
+import os
+
 from fastapi import Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,8 +9,11 @@ from app import admin, admin_resources, auth, calls, equipment, incidents, refer
 
 app = FastAPI(title="Scalextric API (SIMULATION)")
 
-# The web runs on the Vite dev server during development.
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
+# CORS_ORIGINS accepts a comma-separated list of allowed origins.
+# In development the Vite dev server is the only origin; in production set
+# the public domain via the CORS_ORIGINS environment variable or ConfigMap.
+_cors_origins = os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
+app.add_middleware(CORSMiddleware, allow_origins=_cors_origins,
                    allow_methods=["*"], allow_headers=["*"])
 
 # Every data route needs a valid session; /health and login/logout stay open

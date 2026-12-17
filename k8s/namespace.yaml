@@ -1,0 +1,13 @@
+# Namespace de Kubernetes para Scalextric
+# Aplica una vez con: kubectl apply -f k8s/namespace.yaml
+#
+# El namespace aísla todos los recursos de Scalextric del resto del clúster.
+# No se usa "default" para facilitar la gestión de permisos y quotas.
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: scalextric
+  labels:
+    app.kubernetes.io/name: scalextric
+    app.kubernetes.io/managed-by: kubectl

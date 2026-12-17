@@ -1,0 +1,68 @@
+# =================================================================
+# k8s/frontend/deployment.yaml
+#
+# Deployment del frontend React servido por nginx.
+# nginx solo sirve ficheros estáticos; el Ingress enruta /api/ al backend.
+#
+# IMPORTANTE: sustituye YOUR_HARBOR_URL/YOUR_HARBOR_PROJECT por tus valores
+# reales antes de aplicar por primera vez.
+# =================================================================
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scalextric-frontend
+  namespace: scalextric
+  labels:
+    app.kubernetes.io/name: scalextric-frontend
+    app.kubernetes.io/component: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: scalextric-frontend
+  template:
+    metadata:
+      labels:
+        app: scalextric-frontend
+        app.kubernetes.io/name: scalextric-frontend
+    spec:
+      imagePullSecrets:
+        - name: harbor-credentials
+
+      containers:
+        - name: scalextric-frontend
+          image: core.diegomartinezmachin.com/scalextric/scalextric-frontend:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 80
+              name: http
+
+          # El frontend no necesita variables de entorno en tiempo de ejecución.
+          # Las variables VITE_* se incrustan en el bundle durante el build.
+
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 30
+            failureThreshold: 3
+
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            failureThreshold: 3
+
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "100m"
+              memory: "128Mi"
+
+      restartPolicy: Always

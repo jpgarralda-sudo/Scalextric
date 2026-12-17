@@ -1,0 +1,146 @@
+# =================================================================
+# deploy.yml — Despliega las imágenes en el clúster de Kubernetes
+#
+# CUÁNDO SE EJECUTA
+# -----------------
+# - workflow_dispatch: manualmente, eligiendo qué etiqueta desplegar.
+# - workflow_call: lo invoca ci-cd.yml tras un build exitoso.
+#
+# QUÉ HACE
+# --------
+# 1. Configura kubectl con las credenciales del clúster (token de ServiceAccount).
+# 2. Actualiza la imagen de los Deployments backend y frontend.
+# 3. Reinicia los Deployments para forzar la descarga de la nueva imagen.
+# 4. Espera a que el rollout termine antes de declarar éxito.
+#
+# VARIABLES DE REPOSITORIO REQUERIDAS (Settings → Variables)
+# ----------------------------------------------------------
+#   HARBOR_URL               URL del registro Harbor       (ej. registry.midominio.com)
+#   HARBOR_PROJECT           Nombre del proyecto Harbor    (ej. scalextric)
+#   K8S_NAMESPACE            Namespace de Kubernetes       (ej. scalextric)
+#   K8S_BACKEND_DEPLOYMENT   Nombre del Deployment backend (ej. scalextric-backend)
+#   K8S_FRONTEND_DEPLOYMENT  Nombre del Deployment frontend(ej. scalextric-frontend)
+#
+# SECRETOS REQUERIDOS (Settings → Secrets and variables → Actions)
+# ----------------------------------------------------------------
+#   K8S_API_SERVER   Hostname o IP del servidor API de Kubernetes
+#   K8S_API_PORT     Puerto del servidor API (normalmente 6443)
+#   K8S_TOKEN        Token del ServiceAccount con permisos de despliegue
+#
+# CÓMO CREAR EL SERVICEACCOUNT Y OBTENER EL TOKEN
+# ------------------------------------------------
+# En el clúster, ejecuta una sola vez:
+#   kubectl apply -f k8s/rbac.yaml  (ver k8s/README.md)
+#   kubectl -n scalextric create token scalextric-deployer --duration=0s
+# Copia el token resultante como secreto K8S_TOKEN.
+# =================================================================
+
+name: Deploy a Kubernetes
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Etiqueta de imagen a desplegar (vacío = latest)"
+        required: false
+        default: "latest"
+  workflow_call:
+    inputs:
+      tag:
+        description: "Etiqueta de imagen a desplegar"
+        required: false
+        type: string
+        default: "latest"
+    secrets:
+      K8S_API_SERVER:
+        required: true
+      K8S_API_PORT:
+        required: true
+      K8S_TOKEN:
+        required: true
+
+jobs:
+
+  deploy:
+    name: Desplegar en Kubernetes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: "latest"
+
+      # Configura kubectl para conectarse al API server externo usando
+      # el token de un ServiceAccount con permisos limitados al namespace
+      - name: Configurar kubectl
+        run: |
+          TAG="${{ inputs.tag || github.event.inputs.tag || 'latest' }}"
+          echo "Desplegando etiqueta: $TAG"
+
+          kubectl config set-cluster k8s-cluster \
+            --server=https://${{ secrets.K8S_API_SERVER }}:${{ secrets.K8S_API_PORT }} \
+            --insecure-skip-tls-verify=true
+
+          kubectl config set-credentials deployer \
+            --token=${{ secrets.K8S_TOKEN }}
+
+          kubectl config set-context k8s-context \
+            --cluster=k8s-cluster \
+            --user=deployer \
+            --namespace=${{ vars.K8S_NAMESPACE }}
+
+          kubectl config use-context k8s-context
+
+          # Verificar conexión
+          kubectl get pods -n ${{ vars.K8S_NAMESPACE }} --request-timeout=10s \
+            || echo "Namespace vacío o sin permisos para listar pods"
+
+      - name: Actualizar imagen del backend
+        env:
+          TAG: ${{ inputs.tag || github.event.inputs.tag || 'latest' }}
+        run: |
+          kubectl set image deployment/${{ vars.K8S_BACKEND_DEPLOYMENT }} \
+            scalextric-backend=${{ vars.HARBOR_URL }}/${{ vars.HARBOR_PROJECT }}/scalextric-backend:${TAG} \
+            -n ${{ vars.K8S_NAMESPACE }}
+
+      - name: Actualizar imagen del frontend
+        env:
+          TAG: ${{ inputs.tag || github.event.inputs.tag || 'latest' }}
+        run: |
+          kubectl set image deployment/${{ vars.K8S_FRONTEND_DEPLOYMENT }} \
+            scalextric-frontend=${{ vars.HARBOR_URL }}/${{ vars.HARBOR_PROJECT }}/scalextric-frontend:${TAG} \
+            -n ${{ vars.K8S_NAMESPACE }}
+
+      - name: Reiniciar deployments (fuerza re-pull de latest)
+        run: |
+          kubectl rollout restart deployment/${{ vars.K8S_BACKEND_DEPLOYMENT }} \
+            -n ${{ vars.K8S_NAMESPACE }}
+          kubectl rollout restart deployment/${{ vars.K8S_FRONTEND_DEPLOYMENT }} \
+            -n ${{ vars.K8S_NAMESPACE }}
+
+      - name: Esperar a que el rollout del backend termine
+        run: |
+          kubectl rollout status deployment/${{ vars.K8S_BACKEND_DEPLOYMENT }} \
+            -n ${{ vars.K8S_NAMESPACE }} --timeout=300s
+
+      - name: Esperar a que el rollout del frontend termine
+        run: |
+          kubectl rollout status deployment/${{ vars.K8S_FRONTEND_DEPLOYMENT }} \
+            -n ${{ vars.K8S_NAMESPACE }} --timeout=300s
+
+      - name: Verificar estado final
+        run: |
+          echo "=== Pods ==="
+          kubectl get pods -n ${{ vars.K8S_NAMESPACE }}
+          echo ""
+          echo "=== Services ==="
+          kubectl get services -n ${{ vars.K8S_NAMESPACE }}
+          echo ""
+          echo "=== Ingress ==="
+          kubectl get ingress -n ${{ vars.K8S_NAMESPACE }}

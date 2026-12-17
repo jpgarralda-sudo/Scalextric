@@ -1,0 +1,174 @@
+# =================================================================
+# build-push.yml — Construye las imágenes Docker y las sube a Harbor
+#
+# CUÁNDO SE EJECUTA
+# -----------------
+# - Push a main: automáticamente tras fusionar un PR.
+# - workflow_dispatch: manualmente desde la pestaña Actions de GitHub.
+# - workflow_call: lo invoca ci-cd.yml después de las comprobaciones previas.
+#
+# QUÉ CONSTRUYE
+# -------------
+# Dos imágenes en paralelo (jobs independientes):
+#   scalextric-backend   — FastAPI en Python
+#   scalextric-frontend  — React SPA servida por nginx
+#
+# ETIQUETAS QUE GENERA
+# --------------------
+#   latest          — siempre apunta al último build de main
+#   sha-<7 chars>   — hash corto del commit para trazabilidad
+#
+# VARIABLES DE REPOSITORIO REQUERIDAS (Settings → Variables)
+# ----------------------------------------------------------
+#   HARBOR_URL      URL del registro Harbor sin protocolo (ej. registry.midominio.com)
+#   HARBOR_PROJECT  Nombre del proyecto Harbor          (ej. scalextric)
+#
+# SECRETOS REQUERIDOS (Settings → Secrets and variables → Actions)
+# ----------------------------------------------------------------
+#   HARBOR_USERNAME  Usuario del registro Harbor
+#   HARBOR_PASSWORD  Contraseña del registro Harbor
+# =================================================================
+
+name: Build y Push a Harbor
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    outputs:
+      backend-image:
+        description: "Nombre completo de la imagen del backend con etiqueta SHA"
+        value: ${{ jobs.build-backend.outputs.image }}
+      frontend-image:
+        description: "Nombre completo de la imagen del frontend con etiqueta SHA"
+        value: ${{ jobs.build-frontend.outputs.image }}
+    secrets:
+      HARBOR_USERNAME:
+        required: true
+      HARBOR_PASSWORD:
+        required: true
+
+# Cancelar builds obsoletos si llega un nuevo push antes de que termine
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # ---------------------------------------------------------------
+  # JOB: build-backend
+  # Construye la imagen de FastAPI y la publica en Harbor
+  # ---------------------------------------------------------------
+  build-backend:
+    name: Backend (FastAPI)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.meta.outputs.tags }}
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          # Permite acceder a registros Harbor con certificados autofirmados.
+          # Eliminar estas líneas si tu Harbor tiene un certificado TLS válido.
+          buildkitd-config-inline: |
+            [registry."${{ vars.HARBOR_URL }}"]
+              http = false
+              insecure = false
+
+      - name: Login en Harbor
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.HARBOR_URL }}
+          username: ${{ secrets.HARBOR_USERNAME }}
+          password: ${{ secrets.HARBOR_PASSWORD }}
+
+      - name: Generar metadatos de la imagen
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ vars.HARBOR_URL }}/${{ vars.HARBOR_PROJECT }}/scalextric-backend
+          tags: |
+            type=raw,value=latest
+            type=sha,format=short
+          labels: |
+            org.opencontainers.image.title=Scalextric Backend
+            org.opencontainers.image.description=API FastAPI del centro de emergencias del Jiloca (simulación)
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Build y push del backend
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # La caché de GitHub Actions acelera los builds posteriores
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+  # ---------------------------------------------------------------
+  # JOB: build-frontend
+  # Construye la SPA React con Vite y la sirve desde nginx
+  # ---------------------------------------------------------------
+  build-frontend:
+    name: Frontend (React + nginx)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.meta.outputs.tags }}
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          buildkitd-config-inline: |
+            [registry."${{ vars.HARBOR_URL }}"]
+              http = false
+              insecure = false
+
+      - name: Login en Harbor
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.HARBOR_URL }}
+          username: ${{ secrets.HARBOR_USERNAME }}
+          password: ${{ secrets.HARBOR_PASSWORD }}
+
+      - name: Generar metadatos de la imagen
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ vars.HARBOR_URL }}/${{ vars.HARBOR_PROJECT }}/scalextric-frontend
+          tags: |
+            type=raw,value=latest
+            type=sha,format=short
+          labels: |
+            org.opencontainers.image.title=Scalextric Frontend
+            org.opencontainers.image.description=SPA React del centro de emergencias del Jiloca (simulación)
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Build y push del frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: frontend/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend

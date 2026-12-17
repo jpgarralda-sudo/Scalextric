@@ -1,0 +1,25 @@
+# =================================================================
+# k8s/backend/service.yaml
+#
+# Service ClusterIP que expone el backend dentro del clúster.
+# El Ingress redirige el tráfico /api/ a este Service.
+# No está expuesto al exterior directamente.
+# =================================================================
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: scalextric-backend
+  namespace: scalextric
+  labels:
+    app.kubernetes.io/name: scalextric-backend
+    app.kubernetes.io/component: backend
+spec:
+  type: ClusterIP
+  selector:
+    app: scalextric-backend
+  ports:
+    - name: http
+      port: 8001
+      targetPort: 8001
+      protocol: TCP
