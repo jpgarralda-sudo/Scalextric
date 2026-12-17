@@ -1,0 +1,15 @@
+type,total_quantity,available_quantity,min_recommended,location,check_due_date
+Mangueras de 45 mm,30,26,20,Parque de bomberos de Teruel,2027-03-15
+Mangueras de 25 mm,24,22,16,Parque de bomberos de Teruel,2027-03-15
+Equipos de respiración autónoma,12,10,8,Parque de bomberos de Teruel,2027-01-20
+Botellas de aire de repuesto,16,6,10,Parque de bomberos de Teruel,2027-01-20
+Extintores portátiles,20,18,10,Parque de bomberos de Teruel,2027-05-10
+Motobombas portátiles,3,3,2,Parque de bomberos de Teruel,2027-04-01
+Mangueras de 25 mm,18,15,14,Parque de bomberos de Calamocha,2027-02-28
+Mochilas extintoras,14,7,12,Parque de bomberos de Calamocha,2027-06-01
+Batefuegos,25,25,15,Parque de bomberos de Calamocha,
+Equipos de protección forestal,18,16,12,Parque de bomberos de Calamocha,2027-05-30
+Motosierras,4,4,3,Parque de bomberos de Calamocha,2027-02-10
+Emisoras portátiles,16,13,10,Parque de bomberos de Calamocha,
+Equipos de protección forestal,10,9,8,Base helitransportada de Calamocha (Lechago),2027-05-30
+Mochilas extintoras,8,3,6,Base helitransportada de Calamocha (Lechago),2027-06-01

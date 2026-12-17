@@ -1,0 +1,11 @@
+call_sign,kind,opened_at,closed_at,next_check_date,itv_expiry_date,notes
+SIM-CA-BFP,breakdown,2026-12-15,,,,Fallo en la bomba de agua
+SIM-TE-VIR,preventive,2025-11-28,2025-11-28,,2026-11-30,ITV caducada
+SIM-TE-BUL,preventive,2026-09-10,2026-09-11,2027-03-10,2027-09-10,Revisión general
+SIM-TE-BFP,preventive,2026-10-05,2026-10-05,2027-04-05,2027-10-05,Cambio de aceite y filtros
+SIM-TE-AEA,preventive,2026-11-12,2026-11-13,2027-05-12,2027-06-20,Revisión de la escala
+SIM-TE-NOD,breakdown,2026-11-02,2026-11-04,,,Pinchazo reparado
+SIM-CA-BUP,preventive,2026-08-20,2026-08-21,2027-02-20,2027-08-20,Revisión general
+SIM-CA-VIR,preventive,2026-10-18,2026-10-18,2027-04-18,2027-07-15,Frenos revisados
+SIM-CA-NOD,preventive,2026-07-09,2026-07-09,2027-01-09,2027-07-09,Revisión de la cisterna
+SIM-LE-HEL,preventive,2026-12-01,2026-12-02,2027-03-01,,Revisión periódica
