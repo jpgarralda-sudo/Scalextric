@@ -136,6 +136,7 @@ class CsvSource:
         }
         self._equipment: dict[int, dict] = {}  # no CSV: it starts empty, like the database
         self._maintenance: dict[int, dict] = {}  # same
+        self._calls: list[dict] = []  # arrive through POST /api/calls; calls.json is the simulator's script
         self._recount()
 
     def _recount(self) -> None:
@@ -330,6 +331,18 @@ class CsvSource:
         self._recount()
         return saved
 
+    def list_calls(self) -> list[dict]:
+        return [dict(c) for c in sorted(self._calls, key=lambda c: (c["received_at"], c["id"]), reverse=True)]
+
+    def create_call(self, fields: dict, actor: str) -> dict:
+        if any(c["code"] == fields["code"] for c in self._calls):
+            raise Conflict("call_code_taken")
+        call = {**fields, "id": len(self._calls) + 1, "observed_bearing": None, "extraction": None,
+                "incident_id": None, "grouping_reason": None}
+        self._calls.append(call)
+        self.log(actor, "call.received", "call", call["id"])
+        return dict(call)
+
     def list_maintenance(self) -> list[dict]:
         return [dict(m) for m in self._maintenance.values()]
 
@@ -410,7 +423,7 @@ _USER_SELECT = "SELECT " + ", ".join(ADMIN_USER_FIELDS) + " FROM users"
 # Unique constraints (Postgres default names) and the API code for each
 _UNIQUE_CODES = {"users_username_key": "username_taken", "users_email_key": "email_taken",
                  "bases_name_key": "name_taken", "vehicles_call_sign_key": "call_sign_taken",
-                 "personnel_call_sign_key": "call_sign_taken"}
+                 "personnel_call_sign_key": "call_sign_taken", "calls_code_key": "call_code_taken"}
 
 
 def _taken(error: psycopg.errors.UniqueViolation) -> str:
@@ -424,6 +437,12 @@ _EQUIPMENT_SELECT = (
 )
 _BASE_SELECT = "SELECT id, name, municipality_code, " + _LAT_LON + ", retired_at FROM bases"
 _POINT = "extensions.st_setsrid(extensions.st_makepoint(%(lon)s, %(lat)s), 4326)::extensions.geography"
+_CALL_SELECT = (
+    "SELECT id, code, received_at, text,"
+    " extensions.st_y(caller_location::extensions.geometry) AS caller_lat,"
+    " extensions.st_x(caller_location::extensions.geometry) AS caller_lon,"
+    " observed_bearing, extraction, incident_id, grouping_reason FROM calls"
+)
 
 
 _VEHICLE_SELECT = """
@@ -622,6 +641,24 @@ class DbSource:
                         raise Conflict("vehicle_retired")
                 self._apply(conn, "personnel", "personnel", person, changes, actor, reason=reason)
                 return conn.execute(_PERSONNEL_SELECT + " WHERE id = %s", (person_id,)).fetchone()
+        except psycopg.errors.UniqueViolation as error:
+            raise Conflict(_taken(error)) from error
+
+    def list_calls(self) -> list[dict]:
+        with self._connect() as conn:
+            return conn.execute(_CALL_SELECT + " ORDER BY received_at DESC, id DESC").fetchall()
+
+    def create_call(self, fields: dict, actor: str) -> dict:
+        try:
+            with self._connect() as conn:  # the call and its audit_log row in one transaction
+                # PostGIS functions return NULL on NULL input: no position means an empty caller_location
+                call_id = conn.execute(
+                    "INSERT INTO calls (code, received_at, text, caller_location)"
+                    " VALUES (%(code)s, %(received_at)s, %(text)s, " + _POINT + ") RETURNING id",
+                    {**fields, "lat": fields["caller_lat"], "lon": fields["caller_lon"]},
+                ).fetchone()["id"]
+                self._log(conn, actor, "call.received", "call", call_id)
+                return conn.execute(_CALL_SELECT + " WHERE id = %s", (call_id,)).fetchone()
         except psycopg.errors.UniqueViolation as error:
             raise Conflict(_taken(error)) from error
 
