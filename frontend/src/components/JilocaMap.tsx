@@ -52,7 +52,7 @@ function incidentIcon(incident: Incident, selected: boolean) {
 export function JilocaMap({ incidents, calls, selectedCallId, selectedId, onSelect, placing, onPlace }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
-  const { bases, municipalities } = useReference()
+  const { bases, municipalities, localities } = useReference()
 
   // The map is created once; each kind of point has its own layer below
   useEffect(() => {
@@ -66,10 +66,23 @@ export function JilocaMap({ incidents, calls, selectedCallId, selectedId, onSele
     }
   }, [])
 
-  // Towns and bases: redrawn when they arrive from the API (once)
+  // Villages, towns and bases: redrawn when they arrive from the API (once)
   useEffect(() => {
     const map = mapRef.current!
     const layer = L.layerGroup().addTo(map)
+    // Villages go first so they stay under the towns. A small hollow ring, not only another color
+    for (const village of localities) {
+      L.circleMarker([village.lat, village.lon], {
+        radius: 4,
+        color: '#17403a',
+        weight: 2,
+        fillColor: '#ffffff',
+        fillOpacity: 1,
+      })
+        .bindTooltip(textTooltip([village.name, `Pedanía de ${village.municipality}`]), { direction: 'top' })
+        .addTo(layer)
+    }
+
     for (const town of municipalities) {
       L.circleMarker([town.lat, town.lon], {
         radius: 6,
@@ -105,7 +118,7 @@ export function JilocaMap({ incidents, calls, selectedCallId, selectedId, onSele
     return () => {
       layer.remove()
     }
-  }, [bases, municipalities])
+  }, [bases, municipalities, localities])
 
   // Recent calls at the caller's position. Calls from the exact same point share one dot with a count:
   // positions are the data's, never spread or moved

@@ -273,6 +273,12 @@ class CsvSource:
         return [{"ine_code": row["ine_code"], "name": row["name"], "lat": float(row["lat"]), "lon": float(row["lon"])}
                 for row in _read_csv(self._data_dir / "municipalities.csv")]
 
+    def list_localities(self) -> list[dict]:
+        # Villages that belong to a municipality (type "locality" in the gazetteer)
+        return [{"ine_code": row["ine_code"], "name": row["name"], "municipality": row["municipality"],
+                 "lat": float(row["lat"]), "lon": float(row["lon"])}
+                for row in _read_csv(self._data_dir / "gazetteer.csv") if row["type"] == "locality"]
+
     def list_bases(self, include_retired: bool = False) -> list[dict]:
         return [dict(b) for b in self._bases if include_retired or b["retired_at"] is None]
 
@@ -656,6 +662,13 @@ class DbSource:
         with self._connect() as conn:
             return conn.execute(
                 "SELECT ine_code, name, " + _LAT_LON + " FROM municipalities ORDER BY ine_code"
+            ).fetchall()
+
+    def list_localities(self) -> list[dict]:
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT ine_code, name, municipality, " + _LAT_LON
+                + " FROM gazetteer WHERE type = 'locality' ORDER BY ine_code"
             ).fetchall()
 
     def list_bases(self, include_retired: bool = False) -> list[dict]:

@@ -1,4 +1,4 @@
-"""Reference geography routes: municipalities and bases (docs/api-contract.md, section 2)."""
+"""Reference geography routes: municipalities, localities and bases (docs/api-contract.md, section 2)."""
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
@@ -15,6 +15,14 @@ class Municipality(BaseModel):
     lon: float
 
 
+class Locality(BaseModel):
+    ine_code: str
+    name: str
+    municipality: str  # name of the municipality it belongs to
+    lat: float
+    lon: float
+
+
 class Base(BaseModel):
     id: int
     name: str
@@ -26,6 +34,11 @@ class Base(BaseModel):
 @router.get("/municipalities", response_model=list[Municipality])
 def list_municipalities(source=Depends(get_source)):
     return source.list_municipalities()
+
+
+@router.get("/localities", response_model=list[Locality])
+def list_localities(source=Depends(get_source)):
+    return source.list_localities()
 
 
 @router.get("/bases", response_model=list[Base])
