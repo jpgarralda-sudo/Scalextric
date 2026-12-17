@@ -56,16 +56,18 @@ export type Locality = {
   lon: number
 }
 
-// Mirrors the `assignments` table. The table points to an incident; until
-// incidents exist (T30) the destination is a municipality
+// GET /api/assignments: a vehicle sent to an incident. People travel with their vehicle
 export type Assignment = {
   id: number
+  incident_id: number
   vehicle_id: number
-  municipality_code: string
   assigned_by: string
   assigned_at: string
   released_at: string | null
 }
+
+// Statuses of a vehicle that is out on an emergency
+export const DEPLOYED_STATUSES: ResourceStatus[] = ['en_route', 'on_scene', 'returning']
 
 // GET /api/auth/me
 export type User = {

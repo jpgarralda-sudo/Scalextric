@@ -60,9 +60,11 @@ const ACTIONS: Record<string, string> = {
   'maintenance.updated': 'Edición de parte',
   'maintenance.closed': 'Parte cerrado',
   'maintenance.reopened': 'Parte reabierto',
+  'assignment.created': 'Medio enviado',
+  'assignment.released': 'Medio liberado',
 }
-const ENTITIES: Record<string, string> = { vehicle: 'Vehículo', user: 'Usuario', base: 'Base', personnel: 'Personal', equipment: 'Material', maintenance: 'Mantenimiento' }
-const DETAIL_KEYS: Record<string, string> = { from: 'de', to: 'a', municipality_code: 'municipio' }
+const ENTITIES: Record<string, string> = { vehicle: 'Vehículo', user: 'Usuario', base: 'Base', personnel: 'Personal', equipment: 'Material', maintenance: 'Mantenimiento', assignment: 'Asignación' }
+const DETAIL_KEYS: Record<string, string> = { from: 'de', to: 'a', municipality_code: 'municipio', incident_id: 'incidente', vehicle_id: 'vehículo' }
 
 const BASE_COLUMNS: Column<AdminBase>[] = [
   { label: 'Nombre', value: (b) => b.name },

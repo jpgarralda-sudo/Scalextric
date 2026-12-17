@@ -317,32 +317,37 @@ Pendiente: cerrar y reabrir cortes.
 
 ## 6. Medios desplegados (T35)
 
+Solo se envían vehículos: la dotación va con ellos. El autor es el usuario de la sesión.
+
 ### POST /api/incidents/{id}/assignments
 
 ```json
-{ "vehicle_id": 3, "actor": "OP-01" }
+{ "vehicle_id": 3 }
 ```
 
-Se envía `vehicle_id` o `personnel_id`, nunca los dos.
-
-Salida (201). Si hay avería abierta, ITV caducada, dotación incompleta o ya está asignado: 409.
+Salida (201). El vehículo pasa a `en_route`.
 
 ```json
-{ "id": 1, "incident_id": 1, "vehicle_id": 3, "personnel_id": null, "assigned_by": "OP-01",
+{ "id": 1, "incident_id": 1, "vehicle_id": 3, "personnel_id": null, "assigned_by": "SIM-T01",
   "assigned_at": "2026-12-16T17:10:00+01:00", "released_at": null }
 ```
 
+404 `incident_not_found` o `vehicle_not_found`. 409 `incident_closed`, `incident_dismissed`, `vehicle_retired`,
+`vehicle_assigned`, `vehicle_not_available`, `vehicle_blocked` (avería o ITV) o `crew_incomplete`.
+
 ### GET /api/assignments?active=true
 
-Salida: lista de asignaciones con el formato anterior.
+Salida: lista de asignaciones con el formato anterior. Sin `active`, incluye las liberadas.
 
 ### POST /api/assignments/{id}/release
 
-```json
-{ "actor": "OP-01" }
-```
+Sin cuerpo. Salida: la asignación con `released_at`; el vehículo vuelve a `available`.
+404 `assignment_not_found`. 409 `already_released`.
 
-Salida: la asignación con `released_at`.
+### Liberación automática
+
+- Un vehículo que pasa a `available` u `out_of_service` queda liberado.
+- Cerrar un incidente libera sus vehículos, que vuelven a `available`.
 
 ## 7. Prioridad (T46, T47)
 

@@ -1,15 +1,16 @@
 import { useState } from 'react'
+import { useIncidents } from '../data/incidents'
 import { useReference } from '../data/reference'
-import { useSession } from '../data/session'
 import {
+  assignVehicle,
   isFree,
-  sendVehicle,
   setVehicleStatus,
   useAssignments,
   usePendingVehicles,
   useVehicles,
   useVehiclesError,
 } from '../data/vehicles'
+import { incidentTitle } from '../types/incidents'
 import { STATUS_LABELS, type ResourceStatus, type Vehicle } from '../types/inventory'
 
 const BLOCKS = { breakdown: 'avería abierta', itv_expired: 'ITV caducada' }
@@ -20,12 +21,11 @@ function crewState(vehicle: Vehicle) {
   return { key: 'empty', label: 'Sin dotación' }
 }
 
-// Two steps on purpose: choosing the destination, then confirming
+// Two steps on purpose: choosing the incident, then confirming
 function Dispatch({ vehicle }: { vehicle: Vehicle }) {
   const [open, setOpen] = useState(false)
   const [destination, setDestination] = useState('')
-  const { municipalities } = useReference()
-  const { user } = useSession()
+  const incidents = useIncidents().filter((item) => !item.closed_at && item.verification_status !== 'dismissed')
 
   if (!open) {
     return (
@@ -40,28 +40,34 @@ function Dispatch({ vehicle }: { vehicle: Vehicle }) {
       className="dispatch"
       onSubmit={(event) => {
         event.preventDefault()
-        if (user) sendVehicle(vehicle.id, destination, user.username)
+        assignVehicle(Number(destination), vehicle.id)
         setOpen(false)
         setDestination('')
       }}
     >
-      <select
-        required
-        autoFocus
-        aria-label={`Destino de ${vehicle.call_sign}`}
-        value={destination}
-        onChange={(event) => setDestination(event.target.value)}
-      >
-        <option value="">Elige municipio</option>
-        {municipalities.map((town) => (
-          <option key={town.ine_code} value={town.ine_code}>
-            {town.name}
-          </option>
-        ))}
-      </select>
-      <button type="submit" className="send">
-        Confirmar envío
-      </button>
+      {incidents.length === 0 ? (
+        <span>No hay incidentes abiertos: créalo primero en el Mapa.</span>
+      ) : (
+        <>
+          <select
+            required
+            autoFocus
+            aria-label={`Destino de ${vehicle.call_sign}`}
+            value={destination}
+            onChange={(event) => setDestination(event.target.value)}
+          >
+            <option value="">Elige incidente</option>
+            {incidents.map((incident) => (
+              <option key={incident.id} value={incident.id}>
+                {incident.code} · {incidentTitle(incident)} · {incident.municipality ?? 'Sin municipio'}
+              </option>
+            ))}
+          </select>
+          <button type="submit" className="send">
+            Confirmar envío
+          </button>
+        </>
+      )}
       <button type="button" onClick={() => setOpen(false)}>
         Cancelar
       </button>
@@ -74,7 +80,8 @@ export function VehicleList() {
   const assignments = useAssignments()
   const error = useVehiclesError()
   const pending = usePendingVehicles()
-  const { bases, municipalities } = useReference()
+  const { bases } = useReference()
+  const incidents = useIncidents()
   const [onlyFree, setOnlyFree] = useState(false)
 
   const freeCount = vehicles.filter(isFree).length
@@ -114,10 +121,8 @@ export function VehicleList() {
             <ul>
               {parked.map((vehicle) => {
                 const crew = crewState(vehicle)
-                const active = assignments.find(
-                  (item) => item.vehicle_id === vehicle.id && !item.released_at,
-                )
-                const town = municipalities.find((t) => t.ine_code === active?.municipality_code)
+                const active = assignments.find((item) => item.vehicle_id === vehicle.id)
+                const target = incidents.find((item) => item.id === active?.incident_id)
                 return (
                   <li key={vehicle.id} data-status={vehicle.status}>
                     <div className="fleet-name">
@@ -154,7 +159,7 @@ export function VehicleList() {
                     </select>
                     {active && (
                       <p className="assignment">
-                        Enviado a <strong>{town?.name}</strong> a las{' '}
+                        Enviado a <strong>{target ? `${target.code} · ${incidentTitle(target)}` : 'un incidente'}</strong> a las{' '}
                         {new Date(active.assigned_at).toLocaleTimeString('es-ES', {
                           hour: '2-digit',
                           minute: '2-digit',
@@ -171,8 +176,7 @@ export function VehicleList() {
       })}
 
       <p className="fleet-note">
-        Datos simulados. Todavía no se comprueban averías ni ITV. El destino del envío se pierde
-        al recargar la página.
+        Datos simulados. Un vehículo se envía a un incidente abierto y queda libre al volver a «Disponible».
       </p>
     </section>
   )

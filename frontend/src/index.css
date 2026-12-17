@@ -474,6 +474,55 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: r
 /* The panel is taken out of the flow so the map alone sets the row height; a long list scrolls inside it */
 .map-side { position: relative; }
 .map-layout ~ .calls { margin: 1rem 0 1.5rem; }
+
+/* Vehicles sent to incidents: the list inside an incident's detail, the panel below the map and the marker count */
+.incident-vehicles { display: grid; gap: 0.4rem; }
+.incident-vehicles h4, .incident-vehicles p { margin: 0; }
+.incident-vehicles ul { display: grid; gap: 0.3rem; margin: 0; padding: 0; list-style: none; }
+.incident-vehicles li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.incident-vehicles form { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.incident-vehicles select { flex: 1 1 10rem; min-width: 0; font: inherit; }
+.deployed { display: grid; gap: 0.75rem; margin-bottom: 1.5rem; padding: 1rem; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); }
+.deployed h2 { margin: 0; font-size: 1.15rem; }
+.deployed ul { margin: 0; padding: 0; list-style: none; }
+.deployed li { display: grid; grid-template-columns: 1.2fr 1.5fr 1fr 10rem 5rem; align-items: center; gap: 0.75rem; padding: 0.5rem 0; border-top: 1px solid var(--color-line); }
+.deployed :is(button, select) { font: inherit; }
+.deployed button.link { padding: 0; border: 0; background: none; color: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
+.deployed :is(button, select):focus-visible, .incident-vehicles :is(button, select):focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+@media (max-width: 900px) { .deployed li { grid-template-columns: 1fr; gap: 0.3rem; } }
+/* Selects of the map page in the app's own style. The closed box works everywhere */
+:is(.incident-vehicles, .deployed, .calls) select {
+  min-height: 2.4rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+:is(.incident-vehicles, .deployed, .calls) select:hover:not(:disabled) { border-color: var(--color-primary); }
+/* The open list can only be styled where the browser has customizable selects (Chrome, Edge);
+   elsewhere it stays the system's list */
+@supports (appearance: base-select) {
+  :is(.incident-vehicles, .deployed, .calls) select,
+  :is(.incident-vehicles, .deployed, .calls) select::picker(select) { appearance: base-select; }
+  :is(.incident-vehicles, .deployed, .calls) select { align-items: center; justify-content: space-between; }
+  :is(.incident-vehicles, .deployed, .calls) select::picker-icon { color: var(--color-muted); }
+  :is(.incident-vehicles, .deployed, .calls) select::picker(select) {
+    margin-block: 0.25rem;
+    padding: 0.3rem;
+    border: 1px solid var(--color-line);
+    border-radius: 10px;
+    background: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+  }
+  :is(.incident-vehicles, .deployed, .calls) option { padding: 0.5rem 0.75rem; border-radius: 6px; cursor: pointer; }
+  :is(.incident-vehicles, .deployed, .calls) option:is(:hover, :focus-visible) { background: var(--color-soft, #e7eeeb); outline: none; }
+  :is(.incident-vehicles, .deployed, .calls) option:checked { background: var(--color-primary); color: var(--color-on-primary, #fff); }
+}
+.incident-marker { position: relative; }
+.incident-marker b { position: absolute; top: -0.5rem; right: -0.6rem; min-width: 1.1rem; border-radius: 999px; background: #17403a; color: #fff; font-size: 0.75rem; line-height: 1.1rem; text-align: center; }
 .map-side .incidents { position: absolute; inset: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .map-side .incidents > * { flex-shrink: 0; }
 .map-side .incidents-list { flex: 1 0 8rem; height: 8rem; max-height: none; align-content: start; }
@@ -541,6 +590,30 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: r
 .calls-group { font-size: 0.9rem; }
 .calls-move { display: grid; gap: 0.4rem; margin-top: 0.4rem; padding: 0.5rem 0.6rem; border-left: 4px solid var(--color-line); }
 .calls-move label { display: grid; gap: 0.2rem; font-size: 0.9rem; }
+/* Text field and actions of the calls panel, matching its selects and the app's main buttons */
+.calls-move input {
+  min-height: 2.4rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+.calls-move input:hover { border-color: var(--color-primary); }
+:is(.calls-analyse, .calls-move) > button {
+  justify-self: start;
+  padding: 0.55rem 1.2rem;
+  border: 1px solid var(--color-primary);
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: var(--color-on-primary, #fff);
+  font: inherit;
+  cursor: pointer;
+}
+:is(.calls-analyse, .calls-move) > button:hover:not(:disabled) { filter: brightness(1.1); }
+:is(.calls-analyse, .calls-move) > button:disabled { opacity: 0.55; cursor: default; }
+.calls-list { scrollbar-width: thin; scrollbar-color: var(--color-line) transparent; }
 
 /* Estimated zone of an AI incident: dashed, faint, never mistaken for a confirmed point */
 .incident-zone { stroke: #a3261b; stroke-width: 2; fill: #a3261b; fill-opacity: 0.08; }

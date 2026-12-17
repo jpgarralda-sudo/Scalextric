@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CallPanel } from '../components/CallPanel'
+import { DeployedPanel } from '../components/DeployedPanel'
 import { IncidentForm } from '../components/IncidentForm'
 import { IncidentPanel } from '../components/IncidentPanel'
 import { JilocaMap } from '../components/JilocaMap'
@@ -7,11 +8,11 @@ import { SectionList, type Section } from '../components/SectionList'
 import { loadCalls, useCalls } from '../data/calls'
 import { loadIncidents, useIncidents } from '../data/incidents'
 import { useReference } from '../data/reference'
+import { loadVehicles } from '../data/vehicles'
 import type { Incident } from '../types/incidents'
 
 const SECTIONS: Section[] = [
   { icon: 'road', title: 'Cortes de carretera', description: 'Tramos afectados y su verificación.' },
-  { icon: 'truck', title: 'Medios desplegados', description: 'Dónde está cada medio y en qué estado.' },
 ]
 
 export function MapPage() {
@@ -34,10 +35,10 @@ export function MapPage() {
     if (created) setSelectedId(created.id)
   }, [])
 
-  // Calls and incidents change without anyone clicking here: calls arrive, the backend groups them every
-  // 20 s (AUTO_GROUP) and a call leaves the map at 24 hours. Fetch both on open and every 20 s.
+  // Calls, incidents and vehicles change without anyone clicking here: calls arrive, the backend groups them
+  // every 20 s (AUTO_GROUP), someone else may move a vehicle, and a call leaves the map at 24 hours.
   useEffect(() => {
-    const refresh = () => Promise.all([loadCalls(), loadIncidents()])
+    const refresh = () => Promise.all([loadCalls(), loadIncidents(), loadVehicles()])
     refresh()
     const timer = setInterval(refresh, 20_000)
     return () => clearInterval(timer)
@@ -89,6 +90,7 @@ export function MapPage() {
         </div>
       </div>
       <CallPanel incidents={incidents} selectedId={callId} onSelect={selectCall} />
+      <DeployedPanel onSelect={select} />
       {point && <IncidentForm point={point} onDone={done} />}
       <SectionList sections={SECTIONS} />
     </>
