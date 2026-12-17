@@ -3,7 +3,9 @@ import { NavLink, Outlet, useLocation } from 'react-router'
 import { logout, useSession } from '../data/session'
 import { ContourLines } from './ContourLines'
 import { Icon } from './Icon'
+import { Logo } from './Logo'
 import { SimulationBanner } from './SimulationBanner'
+import { ThemeToggle } from './ThemeToggle'
 
 export function Layout() {
   const { pathname } = useLocation()
@@ -16,8 +18,15 @@ export function Layout() {
         <SimulationBanner />
         <div className="app-bar">
           <ContourLines />
-          <span className="app-title">Centro de emergencias del Jiloca</span>
+          <span className="app-title brand">
+            <Logo />
+            Vega Response
+          </span>
           <nav aria-label="Secciones">
+            <NavLink to="/" end>
+              <Icon name="home" />
+              Inicio
+            </NavLink>
             <NavLink to="/inventory">
               <Icon name="inventory" />
               Inventario
@@ -37,6 +46,7 @@ export function Layout() {
             <span>
               {user?.first_name} {user?.last_name} ({user?.username})
             </span>
+            <ThemeToggle />
             <button type="button" onClick={async () => setLogoutError(await logout())}>
               Cerrar sesión
             </button>
