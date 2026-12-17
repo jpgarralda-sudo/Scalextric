@@ -1,7 +1,7 @@
 # Contrato de la API (T06) — BORRADOR
 
 Estado: pendiente de revisión y aceptación por los cuatro.
-Se basa en `backend/migrations/001_initial_schema.sql` y en `docs/calls-format.md`.
+Se basa en `backend/migrations/` (001 y 002), `docs/calls-format.md` y los ficheros de `data/`.
 Todos los datos de los ejemplos son ficticios.
 
 ## 1. Reglas comunes
@@ -16,7 +16,7 @@ Todos los datos de los ejemplos son ficticios.
 Errores:
 
 ```json
-{ "detail": { "code": "vehicle_itv_expired", "message": "El vehículo BRP-2 tiene la ITV caducada." } }
+{ "detail": { "code": "vehicle_itv_expired", "message": "El vehículo SIM-CA-BFP tiene la ITV caducada." } }
 ```
 
 | Código HTTP | Cuándo |
@@ -42,8 +42,10 @@ Entrada: ninguna.
 ### GET /api/bases
 
 ```json
-[{ "id": 1, "name": "Base Calamocha", "municipality_code": "44050", "lat": 40.913903, "lon": -1.295167 }]
+[{ "id": 2, "name": "Parque de bomberos de Calamocha", "municipality_code": "44050", "lat": 40.913903, "lon": -1.295167 }]
 ```
+
+`municipality_code` es `null` en las bases de fuera del Jiloca (Parque de bomberos de Teruel).
 
 Las carreteras se cargan en el mapa desde `data/roads.geojson`; no necesitan ruta.
 
@@ -52,9 +54,9 @@ Las carreteras se cargan en el mapa desde `data/roads.geojson`; no necesitan rut
 ### GET /api/vehicles?status=available
 
 ```json
-[{ "id": 3, "call_sign": "BRP-1", "type": "Autobomba ligera", "status": "available",
-   "base_id": 1, "min_crew": 2, "crew_count": 3, "water_capacity_l": 1500, "fuel_percent": 80,
-   "assignable": true, "blocked_reason": null }]
+[{ "id": 7, "call_sign": "SIM-CA-BUP", "type": "Autobomba urbana pesada", "status": "available",
+   "base_id": 2, "min_crew": 4, "crew_count": 3, "water_capacity_l": 3500, "fuel_percent": 100,
+   "assignable": false, "blocked_reason": "Dotación incompleta: 3 de 4" }]
 ```
 
 `assignable` y `blocked_reason` los calcula el servidor (avería abierta, ITV caducada, dotación).
@@ -72,8 +74,8 @@ Salida: el vehículo actualizado, con el formato anterior.
 ### GET /api/personnel
 
 ```json
-[{ "id": 7, "call_sign": "P-07", "role": "Bombero", "shift": "Mañana", "base_id": 1,
-   "vehicle_id": 3, "status": "available", "on_duty_since": "2026-12-16T08:00:00+01:00" }]
+[{ "id": 7, "call_sign": "SIM-P07", "role": "Bombero", "shift": "A", "base_id": 2,
+   "vehicle_id": 7, "status": "available", "on_duty_since": null }]
 ```
 
 ### PATCH /api/personnel/{id}
@@ -87,7 +89,7 @@ Salida: la persona actualizada.
 ### PUT /api/personnel/{id}/vehicle
 
 ```json
-{ "vehicle_id": 3, "actor": "OP-01" }
+{ "vehicle_id": 7, "actor": "OP-01" }
 ```
 
 Salida: la persona actualizada. `vehicle_id: null` la desasigna.
@@ -96,7 +98,7 @@ Salida: la persona actualizada. `vehicle_id: null` la desasigna.
 
 ```json
 [{ "id": 2, "type": "Manguera 25 mm", "total_quantity": 40, "available_quantity": 12,
-   "min_recommended": 15, "below_minimum": true, "location": "Base Calamocha",
+   "min_recommended": 15, "below_minimum": true, "location": "Parque de bomberos de Calamocha",
    "check_due_date": "2027-03-01" }]
 ```
 
@@ -166,32 +168,54 @@ Salida: lista de llamadas con el formato anterior, de la más reciente a la más
 
 Salida: la llamada actualizada. `incident_id: null` la separa.
 
-### POST /api/incidents
+### Incidentes (implementado; diseño en `docs/superpowers/specs/2026-12-17-incidents-design.md`)
+
+El autor de cada acción es el usuario de la sesión; no se envía `actor`. Crear incidentes a partir
+de llamadas (con o sin IA) queda para más adelante.
+
+Formato de un incidente:
 
 ```json
-{ "call_ids": [1], "estimated_zone": { "type": "Point", "coordinates": [-1.34, 41.03] }, "actor": "OP-01" }
+{ "id": 7, "code": "INC-0007", "event_type": "other", "custom_type": "Fuga de gas",
+  "municipality": "Calamocha", "description": "Olor fuerte junto a la nave", "lat": 40.91, "lon": -1.29,
+  "origin": "manual", "created_by": "op01", "created_at": "2026-12-17T10:02:00+01:00",
+  "verification_status": "unverified", "verification_source": null, "verified_by": null, "verified_at": null,
+  "closed_at": null, "closed_by": null, "closure_reason": null }
 ```
 
-Salida (201). Siempre nace sin comprobar; `estimated_zone` puede ser `null`.
-
-```json
-{ "id": 1, "verification_status": "unverified", "verification_source": null,
-  "verified_by": null, "verified_at": null,
-  "estimated_zone": { "type": "Point", "coordinates": [-1.34, 41.03] },
-  "call_ids": [1], "created_at": "2026-12-16T17:04:00+01:00" }
-```
+`event_type`: `generic`, `fire`, `collapse`, `traffic_accident`, `flood`, `rescue`, `road_closure` u
+`other` (este último exige `custom_type`, máx. 60). `lat`/`lon` son `null` si no está situado.
 
 ### GET /api/incidents
 
-Salida: lista de focos con el formato anterior.
+Salida: los incidentes abiertos, del más reciente al más antiguo. `?include_closed=true` incluye los cerrados.
+
+### POST /api/incidents
+
+```json
+{ "event_type": "fire", "municipality": "Calamocha", "lat": 40.91, "lon": -1.29, "description": "Humo junto a la carretera" }
+```
+
+Salida (201): el incidente, sin comprobar y con `origin: "manual"`. 422 `unknown_municipality` si
+el municipio no existe; 422 `outside_area` si el punto queda fuera de la comarca (más unos 10 km).
 
 ### POST /api/incidents/{id}/verification
 
 ```json
-{ "status": "confirmed", "source": "Agente en el lugar", "actor": "OP-01" }
+{ "status": "confirmed", "source": "Agente en el lugar" }
 ```
 
-Salida: el foco actualizado. Sin `source` no se puede confirmar (409).
+Confirmar exige `source`; descartar (`dismissed`) o volver a `unverified` exigen `reason` (422 sin
+ellos). 409 `incident_closed` si está cerrado; 409 `same_status` si ya tiene ese estado.
+
+### POST /api/incidents/{id}/close y POST /api/incidents/{id}/reopen
+
+```json
+{ "reason": "Extinguido" }
+```
+
+`reason` obligatorio. 409 `incident_closed` al cerrar uno cerrado; 409 `incident_open` al reabrir uno
+abierto. Todo queda en `audit_log`: `incident.created`, `.verified`, `.closed`, `.reopened`.
 
 ## 5. Cortes de carretera (T33)
 
@@ -229,10 +253,12 @@ Salida: el corte actualizado.
 { "vehicle_id": 3, "actor": "OP-01" }
 ```
 
+Se envía `vehicle_id` o `personnel_id`, nunca los dos.
+
 Salida (201). Si hay avería abierta, ITV caducada, dotación incompleta o ya está asignado: 409.
 
 ```json
-{ "id": 1, "incident_id": 1, "vehicle_id": 3, "assigned_by": "OP-01",
+{ "id": 1, "incident_id": 1, "vehicle_id": 3, "personnel_id": null, "assigned_by": "OP-01",
   "assigned_at": "2026-12-16T17:10:00+01:00", "released_at": null }
 ```
 
@@ -295,7 +321,6 @@ Tipos: `call.created`, `call.updated`, `incident.updated`, `road_closure.updated
 
 ## 10. Por decidir
 
-1. El inicio de sesión se deja para más adelante. Mientras tanto, `actor` lo envía la pantalla.
+1. Las rutas ya implementadas toman el autor de la sesión; las que siguen en borrador aún muestran `actor`.
 2. Las entradas y salidas de material solo quedan en `audit_log`; no hay tabla propia.
-3. La tabla `gazetteer` del esquema no tiene `aliases` ni `ngbe_id`, que sí están en `gazetteer.csv`.
-4. La posición de los vehículos en el mapa se toma de su foco o de su base; no se guarda posición en ruta.
+3. La posición de los vehículos en el mapa se toma de su foco o de su base; no se guarda posición en ruta.
