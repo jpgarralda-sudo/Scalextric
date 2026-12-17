@@ -5,7 +5,7 @@ import { IncidentPanel } from '../components/IncidentPanel'
 import { JilocaMap } from '../components/JilocaMap'
 import { SectionList, type Section } from '../components/SectionList'
 import { loadCalls, useCalls } from '../data/calls'
-import { useIncidents } from '../data/incidents'
+import { loadIncidents, useIncidents } from '../data/incidents'
 import { useReference } from '../data/reference'
 import type { Incident } from '../types/incidents'
 
@@ -34,11 +34,12 @@ export function MapPage() {
     if (created) setSelectedId(created.id)
   }, [])
 
-  // Calls come and go with time: fetch them when the map opens and every minute while it stays open,
-  // so a call leaves the map once it is 24 hours old
+  // Calls and incidents change without anyone clicking here: calls arrive, the backend groups them every
+  // 20 s (AUTO_GROUP) and a call leaves the map at 24 hours. Fetch both on open and every 20 s.
   useEffect(() => {
-    loadCalls()
-    const timer = setInterval(() => loadCalls(), 60_000)
+    const refresh = () => Promise.all([loadCalls(), loadIncidents()])
+    refresh()
+    const timer = setInterval(refresh, 20_000)
     return () => clearInterval(timer)
   }, [])
 
