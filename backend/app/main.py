@@ -1,13 +1,25 @@
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app import admin, admin_resources, auth, calls, equipment, incidents, reference, road_closures, vehicles
+from app import (admin, admin_resources, auth, auto_grouping, calls, equipment, incidents, reference,
+                 road_closures, vehicles)
 
-app = FastAPI(title="Scalextric API (SIMULATION)")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Phase A: with AUTO_GROUP=on, incoming calls are grouped automatically every 20 seconds."""
+    stop = auto_grouping.start() if auto_grouping.enabled() else None
+    yield
+    if stop:
+        stop.set()
+
+
+app = FastAPI(title="Scalextric API (SIMULATION)", lifespan=lifespan)
 
 # CORS_ORIGINS accepts a comma-separated list of allowed origins.
 # In development the Vite dev server is the only origin; in production set

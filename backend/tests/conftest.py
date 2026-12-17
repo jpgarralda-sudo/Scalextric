@@ -1,7 +1,12 @@
+import os
+
 from fastapi.testclient import TestClient
 
 from app.data_source import get_source
 from app.main import app
+
+# Tests never start the automatic grouping loop, whatever .env says (load_dotenv keeps this value)
+os.environ["AUTO_GROUP"] = "off"
 
 TEST_USER, TEST_PASSWORD = "SIM-T01", "clave-de-prueba"
 
