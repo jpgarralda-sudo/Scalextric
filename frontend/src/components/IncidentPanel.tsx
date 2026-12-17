@@ -48,9 +48,11 @@ type Props = {
   onSelect: (id: number | null) => void
   onNew: () => void
   placing: boolean
+  onNewClosure: () => void
+  tracing: boolean
 }
 
-export function IncidentPanel({ selectedId, onSelect, onNew, placing }: Props) {
+export function IncidentPanel({ selectedId, onSelect, onNew, placing, onNewClosure, tracing }: Props) {
   const incidents = useIncidents()
   const calls = useCalls()
   const error = useIncidentsError()
@@ -87,9 +89,14 @@ export function IncidentPanel({ selectedId, onSelect, onNew, placing }: Props) {
     <aside className="incidents" aria-labelledby="incidents-title">
       <div className="incidents-head">
         <h2 id="incidents-title">Incidentes</h2>
-        <button type="button" className="primary" onClick={onNew} disabled={placing}>
-          Nuevo incidente
-        </button>
+        <div className="incidents-actions">
+          <button type="button" className="primary" onClick={onNew} disabled={placing}>
+            Nuevo incidente
+          </button>
+          <button type="button" onClick={onNewClosure} disabled={tracing}>
+            Nuevo corte
+          </button>
+        </div>
       </div>
       <label className="incidents-closed">
         <input type="checkbox" checked={showClosed} onChange={(event) => loadIncidents(event.target.checked)} />

@@ -2,17 +2,13 @@ import { useClosures } from '../data/closures'
 import { VERIFICATION_LABELS } from '../types/incidents'
 
 // Also lists the closures without a segment, which the map cannot draw
-export function ClosurePanel({ onNew, tracing }: { onNew: () => void; tracing: boolean }) {
+// New closures start from the "Nuevo corte" button next to "Nuevo incidente"
+export function ClosurePanel() {
   const { closures, error } = useClosures()
 
   return (
     <section className="closures" aria-labelledby="closures-title">
       <h2 id="closures-title">Cortes de carretera</h2>
-      <div className="row-actions">
-        <button type="button" onClick={onNew} disabled={tracing}>
-          Nuevo corte
-        </button>
-      </div>
       <p className="closures-key">
         En el mapa: línea discontinua, sin comprobar; continua, confirmado; punteada, descartado.
       </p>

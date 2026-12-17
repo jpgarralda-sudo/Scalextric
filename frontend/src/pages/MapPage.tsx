@@ -143,11 +143,18 @@ export function MapPage() {
           onClosurePoint={closurePoint}
         />
         <div className="map-side">
-          <IncidentPanel selectedId={selectedId} onSelect={select} onNew={newIncident} placing={placing} />
+          <IncidentPanel
+            selectedId={selectedId}
+            onSelect={select}
+            onNew={newIncident}
+            placing={placing}
+            onNewClosure={newClosure}
+            tracing={roads !== null}
+          />
         </div>
       </div>
       <CallPanel incidents={incidents} selectedId={callId} onSelect={selectCall} />
-      <ClosurePanel onNew={newClosure} tracing={roads !== null} />
+      <ClosurePanel />
       <DeployedPanel onSelect={select} />
       {point && <IncidentForm point={point} onDone={done} />}
       {stretch && <ClosureForm stretch={stretch} onDone={closureDone} />}
