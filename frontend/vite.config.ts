@@ -9,5 +9,6 @@ export default defineConfig({
   },
   plugins: [react()],
   // The backend runs on 8001 (8000 is reserved by Windows on some machines)
-  server: { proxy: { '/api': 'http://127.0.0.1:8001' } },
+  // The road geometry lives in data/, outside frontend/
+  server: { fs: { allow: ['.', '../data'] }, proxy: { '/api': 'http://127.0.0.1:8001' } },
 })

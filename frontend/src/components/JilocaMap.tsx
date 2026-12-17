@@ -2,6 +2,8 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useEffect, useRef } from 'react'
 import { useReference } from '../data/reference'
+import type { Point, Road } from '../data/trace'
+import type { RoadClosure } from '../types/closures'
 import { useAssignments } from '../data/vehicles'
 import { callTime, isRecent, type Call } from '../types/calls'
 import { incidentTitle, VERIFICATION_LABELS, type Incident } from '../types/incidents'
@@ -12,7 +14,8 @@ const TILE_URL =
   'https://www.ign.es/wmts/ign-base?layer=IGNBaseTodo&style=default' +
   '&tilematrixset=GoogleMapsCompatible&Service=WMTS&Request=GetTile&Version=1.0.0' +
   '&Format=image/png&TileMatrix={z}&TileCol={x}&TileRow={y}'
-const ATTRIBUTION = 'CC BY 4.0 <a href="https://www.scne.es">scne.es</a>'
+// Also credits the road geometry used for the closures (data/SOURCES.md)
+const ATTRIBUTION = 'CC BY 4.0 <a href="https://www.scne.es">scne.es</a> · IGR-RT 2026'
 
 // Tooltip from plain text lines: Leaflet would read a string as HTML, and codes or custom types are typed by people
 function textTooltip(lines: string[]) {
@@ -24,7 +27,15 @@ function textTooltip(lines: string[]) {
   return element
 }
 
+// The line pattern states the verification; color only reinforces it
+const CLOSURE_STYLES: Record<RoadClosure['verification_status'], L.PolylineOptions> = {
+  unverified: { color: '#b35c00', weight: 5, dashArray: '10 10' },
+  confirmed: { color: '#a3261b', weight: 7 },
+  dismissed: { color: '#5c6a66', weight: 4, dashArray: '1 9' },
+}
+
 type Props = {
+  closures: RoadClosure[]
   incidents: Incident[]
   calls: Call[]
   selectedCallId: number | null
@@ -32,6 +43,9 @@ type Props = {
   onSelect: (id: number) => void
   placing: boolean
   onPlace: (lat: number, lon: number) => void
+  roads: Road[] | null // the roads to choose from while a closure is being traced
+  closureStart: Point | null
+  onClosurePoint: (point: Point) => void
 }
 
 // The marker states its verification with its border style, not only its color (see index.css)
@@ -50,7 +64,7 @@ function incidentIcon(incident: Incident, selected: boolean, vehicles: number) {
   })
 }
 
-export function JilocaMap({ incidents, calls, selectedCallId, selectedId, onSelect, placing, onPlace }: Props) {
+export function JilocaMap({ closures, incidents, calls, selectedCallId, selectedId, onSelect, placing, onPlace, roads, closureStart, onClosurePoint }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const { bases, municipalities, localities } = useReference()
@@ -122,6 +136,23 @@ export function JilocaMap({ incidents, calls, selectedCallId, selectedId, onSele
     }
   }, [bases, municipalities, localities])
 
+  // Road closures drawn over their segment; the ones without a segment only appear in the list
+  useEffect(() => {
+    const layer = L.layerGroup().addTo(mapRef.current!)
+    for (const closure of closures) {
+      if (!closure.segment) continue
+      // GeoJSON is [lon, lat] and Leaflet wants [lat, lon]
+      const points = closure.segment.coordinates.map(([lon, lat]): [number, number] => [lat, lon])
+      const title = `Corte de carretera · ${VERIFICATION_LABELS[closure.verification_status]}`
+      L.polyline(points, { ...CLOSURE_STYLES[closure.verification_status], lineCap: 'round' })
+        .bindTooltip(textTooltip([title, closure.description]), { sticky: true })
+        .addTo(layer)
+    }
+    return () => {
+      layer.remove()
+    }
+  }, [closures])
+
   // Recent calls at the caller's position. Calls from the exact same point share one dot with a count:
   // positions are the data's, never spread or moved
   useEffect(() => {
@@ -188,6 +219,38 @@ export function JilocaMap({ incidents, calls, selectedCallId, selectedId, onSele
     }
   }, [incidents, assignments, selectedId, onSelect])
 
+  // Tracing a closure: show the roads and take the clicks on the map
+  useEffect(() => {
+    const map = mapRef.current!
+    if (!roads) return
+    const layer = L.layerGroup().addTo(map)
+    for (const road of roads) {
+      const lines = road.lines.map((line) => line.map(([lon, lat]): [number, number] => [lat, lon]))
+      L.polyline(lines, { color: '#2b5f9e', weight: 3, opacity: 0.7 })
+        .bindTooltip(textTooltip([road.ref]), { sticky: true })
+        .addTo(layer)
+    }
+    const container = map.getContainer()
+    container.classList.add('is-placing')
+    const pick = (event: L.LeafletMouseEvent) => onClosurePoint([event.latlng.lng, event.latlng.lat])
+    map.on('click', pick)
+    return () => {
+      layer.remove()
+      container.classList.remove('is-placing')
+      map.off('click', pick)
+    }
+  }, [roads, onClosurePoint])
+
+  // Where the stretch starts, until the second point is chosen
+  useEffect(() => {
+    if (!closureStart) return
+    const marker = L.circleMarker([closureStart[1], closureStart[0]], { radius: 8, color: '#a3261b', weight: 3 })
+    marker.addTo(mapRef.current!)
+    return () => {
+      marker.remove()
+    }
+  }, [closureStart])
+
   // Placing a new incident: the next click on the map gives its point
   useEffect(() => {
     const map = mapRef.current!
@@ -207,7 +270,7 @@ export function JilocaMap({ incidents, calls, selectedCallId, selectedId, onSele
       ref={containerRef}
       className="map"
       role="region"
-      aria-label="Mapa de los municipios del Jiloca, las bases de emergencia, los incidentes y las llamadas"
+      aria-label="Mapa de los municipios del Jiloca, las bases de emergencia, los incidentes, las llamadas y los cortes de carretera"
     />
   )
 }
