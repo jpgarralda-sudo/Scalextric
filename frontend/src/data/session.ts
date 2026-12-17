@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react'
 import type { User } from '../types/inventory'
 import { errorMessage, OFFLINE, setUnauthorizedHandler } from './api'
 import { loadCalls, resetCalls } from './calls'
+import { resetClosures } from './closures'
 import { loadIncidents, resetIncidents } from './incidents'
 import { loadReference } from './reference'
 import { loadVehicles, resetVehicles } from './vehicles'
@@ -21,6 +22,7 @@ function end() {
   resetVehicles()
   resetIncidents()
   resetCalls()
+  resetClosures()
   set({ user: null, checked: true })
 }
 

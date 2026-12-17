@@ -544,3 +544,12 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: r
 
 /* Estimated zone of an AI incident: dashed, faint, never mistaken for a confirmed point */
 .incident-zone { stroke: #a3261b; stroke-width: 2; fill: #a3261b; fill-opacity: 0.08; }
+
+/* Road closures list (T34): same border patterns as the lines on the map */
+.closures { display: grid; gap: 0.5rem; margin: 0 0 1.5rem; padding: 1rem; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); }
+.closures h2 { margin: 0; font-size: 1.15rem; }
+.closures ul { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.closures li { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; padding: 0.4rem 0.75rem; border-left: 4px dashed #b35c00; }
+.closures li[data-state='confirmed'] { border-left: 4px solid #a3261b; }
+.closures li[data-state='dismissed'] { border-left: 4px dotted var(--color-muted); }
+.closures-key { margin: 0; color: var(--color-muted); font-size: 0.9rem; }

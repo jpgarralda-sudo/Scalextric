@@ -52,6 +52,9 @@ RUN npm ci
 # (node_modules ya está instalado en la capa anterior)
 COPY frontend/ ./
 
+# Road geometry imported by the map (src/data/roads.ts reads ../../../data from /build/src/data)
+COPY data/roads.geojson /data/roads.geojson
+
 # Compilar la SPA para producción:
 # "tsc -b" comprueba los tipos antes de empaquetar (falla si hay errores TS)
 # "vite build" genera los assets con hash en dist/
