@@ -145,11 +145,23 @@ export function JilocaMap({ incidents, calls, selectedCallId, selectedId, onSele
     for (const incident of incidents) {
       if (incident.lat === null || incident.lon === null) continue // not located: list only
       const state = incident.closed_at ? 'Cerrado' : VERIFICATION_LABELS[incident.verification_status]
+      const lines = [`${incident.code} · ${incidentTitle(incident)} · ${state}`]
+      if (incident.origin === 'ai') lines.push('Propuesto por IA · posición estimada')
+      // An estimated zone: dashed circle, so it does not read as an exact or confirmed position
+      if (incident.radius_m) {
+        lines.push(`Zona de unos ${(incident.radius_m / 1000).toLocaleString('es-ES')} km de radio`)
+        L.circle([incident.lat, incident.lon], {
+          radius: incident.radius_m,
+          className: 'incident-zone',
+          dashArray: '6 6',
+          interactive: false,
+        }).addTo(layer)
+      }
       L.marker([incident.lat, incident.lon], {
         icon: incidentIcon(incident, incident.id === selectedId),
         zIndexOffset: incident.id === selectedId ? 1000 : 0,
       })
-        .bindTooltip(textTooltip([`${incident.code} · ${incidentTitle(incident)} · ${state}`]), { direction: 'top' })
+        .bindTooltip(textTooltip(lines), { direction: 'top' })
         .on('click', () => onSelect(incident.id))
         .addTo(layer)
     }

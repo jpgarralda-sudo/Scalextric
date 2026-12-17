@@ -61,3 +61,23 @@ export function useCallsError() {
 export function useShowHistory() {
   return useSyncExternalStore(subscribe, () => showHistory)
 }
+
+async function write(url: string, method: string, body?: unknown): Promise<string | null> {
+  try {
+    const response = await apiFetch(url, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    return response.ok ? null : await errorMessage(response)
+  } catch {
+    return OFFLINE
+  }
+}
+
+// The AI reads one call and puts it in an incident. Returns the error to show, or null
+export const groupCall = (id: number) => write(`/api/calls/${id}/group`, 'POST')
+
+// A person moves a call to another incident, or out of any (incidentId null). Returns the error, or null
+export const moveCall = (id: number, incidentId: number | null, reason: string) =>
+  write(`/api/calls/${id}/incident`, 'PUT', { incident_id: incidentId, reason: reason.trim() || null })

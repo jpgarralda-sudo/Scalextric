@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
+import { useCalls } from '../data/calls'
 import {
   closeIncident,
   loadIncidents,
@@ -49,6 +50,7 @@ type Props = {
 
 export function IncidentPanel({ selectedId, onSelect, onNew, placing }: Props) {
   const incidents = useIncidents()
+  const calls = useCalls()
   const error = useIncidentsError()
   const showClosed = useShowClosed()
   const selected = incidents.find((incident) => incident.id === selectedId) ?? null
@@ -132,6 +134,17 @@ export function IncidentPanel({ selectedId, onSelect, onNew, placing }: Props) {
             </dd>
             <dt>Municipio</dt>
             <dd>{selected.municipality ?? 'Sin municipio'}</dd>
+            {selected.origin === 'ai' && (
+              <>
+                <dt>Posición</dt>
+                <dd>
+                  {selected.lat === null
+                    ? 'Sin situar'
+                    : `Estimada a partir de ${calls.filter((call) => call.incident_id === selected.id).length} llamadas` +
+                      (selected.radius_m ? ` (zona de unos ${Math.round(selected.radius_m)} m de radio)` : ' (punto)')}
+                </dd>
+              </>
+            )}
             {selected.description && (
               <>
                 <dt>Descripción</dt>
