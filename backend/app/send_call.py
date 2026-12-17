@@ -1,33 +1,35 @@
-"""Send simulated calls to the running API, the way calls would arrive at the centre. SIMULATION.
+"""Send simulated calls to the centre, the way they would arrive. SIMULATION.
 
-Calls are always fictitious. Positions come from the gazetteer (data/gazetteer.csv), never typed in.
+Calls are anonymous and always fictitious: no user logs in, and audit_log records the author as
+"simulador". They are written through the data source, so the backend must use the shared database
+(DATA_SOURCE=db in .env, like create_users.py). Positions come from the gazetteer, never typed in.
 
-From backend/, with the API running:
+From backend/:
     python -m app.send_call una "Veo humo detrás de la ermita" --lugar "Ermita de Santa Bárbara" --municipio Báguena
     python -m app.send_call una "Huele a humo y no sé de dónde viene"        (no --lugar: the call is unlocated)
     python -m app.send_call guion --velocidad 10    (the 20 calls of data/calls.json, live, 10 times faster)
-
-Logs in as --usuario (or SIM_USER); the password comes from SIM_PASSWORD or is asked for.
 """
 
 import argparse
 import csv
-import getpass
 import json
-import os
 import sys
 import time
 import unicodedata
-import urllib.error
-import urllib.request
 from datetime import datetime
-from http.cookiejar import CookieJar
+from zoneinfo import ZoneInfo
 
-from app.data_source import DATA_DIR
+from pydantic import ValidationError
+
+from app.calls import NewCall
+from app.data_source import DATA_DIR, Conflict, CsvSource, get_source
+
+AUTHOR = "simulador"  # calls come from anonymous callers, never from a user of the app
+MADRID = ZoneInfo("Europe/Madrid")
 
 
 class SendError(Exception):
-    """The call cannot be sent (unknown place, login refused, API error). Message in Spanish."""
+    """The call cannot be sent (unknown place, invalid data, repeated code). Message in Spanish."""
 
 
 def _plain(text: str) -> str:
@@ -53,7 +55,7 @@ def find_place(name: str, municipality: str | None = None) -> dict:
 
 
 def one_call(text: str, place: dict | None, code: str) -> dict:
-    """POST /api/calls body. No time: the server stamps when it arrives."""
+    """A call as POST /api/calls takes it. No time: it is stamped when it is stored."""
     body = {"code": code, "text": text}
     if place:
         body |= {"caller_lat": place["lat"], "caller_lon": place["lon"]}
@@ -80,31 +82,33 @@ def replay_plan(speed: float, suffix: str) -> list[tuple[float, dict]]:
     return plan
 
 
-class Api:
-    """The API over HTTP, keeping the session cookie like the browser does."""
-
-    def __init__(self, url: str):
-        self.url = url.rstrip("/")
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
-
-    def post(self, path: str, body: dict) -> dict:
-        request = urllib.request.Request(self.url + path, data=json.dumps(body).encode("utf-8"), method="POST",
-                                         headers={"Content-Type": "application/json"})
-        try:
-            with self.opener.open(request, timeout=30) as response:
-                return json.loads(response.read() or b"{}")
-        except urllib.error.HTTPError as error:
-            detail = json.loads(error.read() or b"{}").get("detail", {})
-            message = detail.get("message") if isinstance(detail, dict) else None
-            raise SendError(message or f"Error del servidor ({error.code}).") from error
-        except urllib.error.URLError as error:
-            raise SendError(f"No se puede conectar con {self.url}. ¿Está el backend en marcha?") from error
+def _shared_source():
+    """The database the backend uses. An in-memory CSV source would vanish with this process."""
+    source = get_source()
+    if isinstance(source, CsvSource):
+        raise SendError("Este script escribe en la base compartida: pon DATA_SOURCE=db en el .env. "
+                        "Con los CSV, cada proceso tiene sus propios datos en memoria y el backend no vería la llamada.")
+    return source
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m app.send_call", description="Envía llamadas simuladas a la API.")
-    parser.add_argument("--url", default="http://127.0.0.1:8001", help="dirección del backend")
-    parser.add_argument("--usuario", default=os.environ.get("SIM_USER"), help="usuario (o SIM_USER)")
+def store(source, body: dict) -> dict:
+    """Validate like the API (NewCall) and store with the simulator as author."""
+    try:
+        call = NewCall(**body)
+    except ValidationError as error:
+        fields = sorted({str(e["loc"][-1]) for e in error.errors() if e.get("loc")})
+        raise SendError("Datos no válidos: " + ", ".join(fields) + ".") from error
+    fields = {"code": call.code, "text": call.text, "caller_lat": call.caller_lat, "caller_lon": call.caller_lon,
+              "received_at": datetime.now(MADRID)}
+    try:
+        return source.create_call(fields, AUTHOR)
+    except Conflict as error:
+        raise SendError(f"Ya existe una llamada con el código {call.code}.") from error
+
+
+def main(argv: list[str] | None = None, source=None) -> int:
+    """source: only for tests; the script itself uses the shared database."""
+    parser = argparse.ArgumentParser(prog="python -m app.send_call", description="Envía llamadas simuladas y anónimas.")
     modes = parser.add_subparsers(dest="mode", required=True)
     one = modes.add_parser("una", help="una llamada inventada")
     one.add_argument("texto", help="lo que dice quien llama")
@@ -119,21 +123,17 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         place = find_place(args.lugar, args.municipio) if args.mode == "una" and args.lugar else None
-        if not args.usuario:
-            raise SendError("Falta el usuario: usa --usuario o la variable SIM_USER.")
-        password = os.environ.get("SIM_PASSWORD") or getpass.getpass(f"Contraseña de {args.usuario}: ")
-        api = Api(args.url)
-        api.post("/api/auth/login", {"username": args.usuario, "password": password})
+        source = source or _shared_source()
         stamp = datetime.now().strftime("%d%m-%H%M%S")
         if args.mode == "una":
-            call = api.post("/api/calls", one_call(args.texto, place, args.codigo or f"L{stamp}"))
+            call = store(source, one_call(args.texto, place, args.codigo or f"L{stamp}"))
             where = f"{place['name']} ({place['municipality']})" if place else "sin situar"
             print(f"Enviada {call['code']} (id {call['id']}), {where}: «{call['text']}»")
         else:
             plan = replay_plan(args.velocidad, stamp)
             for number, (wait, body) in enumerate(plan, 1):
                 time.sleep(wait)
-                call = api.post("/api/calls", body)
+                call = store(source, body)
                 print(f"{number:>2}/{len(plan)} {call['code']} «{call['text'][:60]}»")
     except SendError as error:
         print(f"Error: {error}", file=sys.stderr)
