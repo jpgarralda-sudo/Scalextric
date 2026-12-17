@@ -65,37 +65,35 @@ export function MapPage() {
           {error}
         </p>
       )}
+      {placing && (
+        <p className="placing-hint" role="status">
+          Pulsa en el mapa donde está el incidente.
+          <button type="button" onClick={() => setPlacing(false)}>
+            Cancelar
+          </button>
+        </p>
+      )}
       <div className="map-layout">
-        <div>
-          {placing && (
-            <p className="placing-hint" role="status">
-              Pulsa en el mapa donde está el incidente.
-              <button type="button" onClick={() => setPlacing(false)}>
-                Cancelar
-              </button>
-            </p>
-          )}
-          <JilocaMap
-            incidents={incidents}
-            calls={calls}
-            selectedCallId={callId}
-            selectedId={selectedId}
-            onSelect={select}
-            placing={placing}
-            onPlace={place}
-          />
-          <p className="map-summary">
-            {municipalities.length} municipios del Jiloca. En amarillo, las bases (posición aproximada). Los
-            incidentes llevan el icono de su tipo: borde discontinuo si están sin comprobar, continuo si están
-            confirmados. Los teléfonos son las llamadas de las últimas 24 horas, en la posición de quien llama (con un número si
-            varias llegan del mismo punto). Pasa el ratón o toca un punto para ver su nombre.
-          </p>
-        </div>
+        <JilocaMap
+          incidents={incidents}
+          calls={calls}
+          selectedCallId={callId}
+          selectedId={selectedId}
+          onSelect={select}
+          placing={placing}
+          onPlace={place}
+        />
         <div className="map-side">
           <IncidentPanel selectedId={selectedId} onSelect={select} onNew={() => setPlacing(true)} placing={placing} />
-          <CallPanel selectedId={callId} onSelect={selectCall} />
         </div>
       </div>
+      <p className="map-summary">
+        {municipalities.length} municipios del Jiloca. En amarillo, las bases (posición aproximada). Los
+        incidentes llevan el icono de su tipo: borde discontinuo si están sin comprobar, continuo si están
+        confirmados. Los teléfonos son las llamadas de las últimas 24 horas, en la posición de quien llama (con un número si
+        varias llegan del mismo punto). Pasa el ratón o toca un punto para ver su nombre.
+      </p>
+      <CallPanel selectedId={callId} onSelect={selectCall} />
       {point && <IncidentForm point={point} onDone={done} />}
       <SectionList sections={SECTIONS} />
     </>
