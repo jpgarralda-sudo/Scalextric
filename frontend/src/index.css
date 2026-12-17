@@ -490,6 +490,37 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: r
 .deployed button.link { padding: 0; border: 0; background: none; color: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
 .deployed :is(button, select):focus-visible, .incident-vehicles :is(button, select):focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
 @media (max-width: 900px) { .deployed li { grid-template-columns: 1fr; gap: 0.3rem; } }
+/* Vehicle selects in the app's own style. The closed box works everywhere */
+:is(.incident-vehicles, .deployed) select {
+  min-height: 2.4rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+:is(.incident-vehicles, .deployed) select:hover:not(:disabled) { border-color: var(--color-primary); }
+/* The open list can only be styled where the browser has customizable selects (Chrome, Edge);
+   elsewhere it stays the system's list */
+@supports (appearance: base-select) {
+  :is(.incident-vehicles, .deployed) select,
+  :is(.incident-vehicles, .deployed) select::picker(select) { appearance: base-select; }
+  :is(.incident-vehicles, .deployed) select { align-items: center; justify-content: space-between; }
+  :is(.incident-vehicles, .deployed) select::picker-icon { color: var(--color-muted); }
+  :is(.incident-vehicles, .deployed) select::picker(select) {
+    margin-block: 0.25rem;
+    padding: 0.3rem;
+    border: 1px solid var(--color-line);
+    border-radius: 10px;
+    background: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+  }
+  :is(.incident-vehicles, .deployed) option { padding: 0.5rem 0.75rem; border-radius: 6px; cursor: pointer; }
+  :is(.incident-vehicles, .deployed) option:is(:hover, :focus-visible) { background: var(--color-soft, #e7eeeb); outline: none; }
+  :is(.incident-vehicles, .deployed) option:checked { background: var(--color-primary); color: var(--color-on-primary, #fff); }
+}
 .incident-marker { position: relative; }
 .incident-marker b { position: absolute; top: -0.5rem; right: -0.6rem; min-width: 1.1rem; border-radius: 999px; background: #17403a; color: #fff; font-size: 0.75rem; line-height: 1.1rem; text-align: center; }
 .map-side .incidents { position: absolute; inset: 0; display: flex; flex-direction: column; overflow-y: auto; }
