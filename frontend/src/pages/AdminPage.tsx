@@ -368,11 +368,13 @@ export function AdminPage() {
       <p className="lead">Usuarios, servicios y recursos de la plataforma, y registro de acciones.</p>
       {/* Not a <nav>: the header's tab styles apply to every nav element */}
       <div className="admin-index" role="navigation" aria-label="Apartados de administración">
-        <a href="#users-title">Usuarios</a> · <a href="#bases-title">Bases</a> ·{' '}
-        <a href="#vehicles-title">Vehículos</a> · <a href="#personnel-title">Personal</a> ·{' '}
-        <a href="#equipment-title">Material</a> ·{' '}
-        <a href="#maintenance-title">Mantenimiento</a> ·{' '}
-        <a href="#calls-seed-title">Llamadas de prueba</a> ·{' '}
+        <a href="#users-title">Usuarios</a>
+        <a href="#bases-title">Bases</a>
+        <a href="#vehicles-title">Vehículos</a>
+        <a href="#personnel-title">Personal</a>
+        <a href="#equipment-title">Material</a>
+        <a href="#maintenance-title">Mantenimiento</a>
+        <a href="#calls-seed-title">Llamadas de prueba</a>
         <a href="#audit-title">Registro</a>
       </div>
 
