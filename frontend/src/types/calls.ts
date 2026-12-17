@@ -19,5 +19,12 @@ const RECENT_MS = 24 * 60 * 60 * 1000
 export const isRecent = (call: Call, now = Date.now()) => now - Date.parse(call.received_at) <= RECENT_MS
 
 // Madrid time, like the API, whatever the browser's time zone
+// Older calls (history) also show the day, so calls from different days can be told apart
 export const callTime = (call: Call) =>
-  new Date(call.received_at).toLocaleTimeString('es-ES', { timeZone: 'Europe/Madrid' })
+  new Date(call.received_at).toLocaleString('es-ES', {
+    timeZone: 'Europe/Madrid',
+    ...(isRecent(call) ? {} : { day: '2-digit', month: '2-digit', year: 'numeric' }),
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })

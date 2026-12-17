@@ -34,9 +34,12 @@ export function MapPage() {
     if (created) setSelectedId(created.id)
   }, [])
 
-  // Calls come and go with time: fetch them again whenever the map opens
+  // Calls come and go with time: fetch them when the map opens and every minute while it stays open,
+  // so a call leaves the map once it is 24 hours old
   useEffect(() => {
     loadCalls()
+    const timer = setInterval(() => loadCalls(), 60_000)
+    return () => clearInterval(timer)
   }, [])
 
   // A selected call that left the list (history hidden) is no longer selected
