@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app import call_seed
+from app import call_grouping, call_seed
 from app.auth import current_user, require_admin
 from app.data_source import Conflict, get_source
 
@@ -63,6 +63,25 @@ def receive_call(new: NewCall, source=Depends(get_source), user=Depends(current_
     except Conflict as error:
         raise HTTPException(409, detail={"code": error.code,
                                          "message": f"Ya existe una llamada con el código {new.code}."}) from error
+
+
+def _not_found(code: str, message: str) -> HTTPException:
+    return HTTPException(404, detail={"code": code, "message": message})
+
+
+@router.post("/{call_id}/group", response_model=Call)
+def group_call(call_id: int, source=Depends(get_source), user=Depends(current_user)):
+    """Let the AI read one call and put it in an incident (one step of "Analizar llamadas")."""
+    try:
+        call = call_grouping.group_call(source, call_id, user["username"])
+    except Conflict as error:
+        raise HTTPException(409, detail={"code": error.code, "message": "Esta llamada ya está agrupada."}) from error
+    except call_grouping.GroupingError as error:
+        raise HTTPException(502, detail={"code": "ai_failed", "message": "La IA no ha podido agrupar la llamada. "
+                                         "Queda sin agrupar; puedes agruparla a mano."}) from error
+    if call is None:
+        raise _not_found("call_not_found", "No existe esa llamada.")
+    return _in_madrid(call)
 
 
 # Loading the scripted test calls is an admin action

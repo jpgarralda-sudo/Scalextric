@@ -12,11 +12,13 @@ from typing import Literal
 from xml.sax.saxutils import escape, quoteattr
 from zoneinfo import ZoneInfo
 
+import anthropic
 from anthropic import Anthropic
 from pydantic import BaseModel
 
-from app.call_extraction import ExtractedCall
-from app.candidates import Candidate
+from app.call_extraction import ExtractedCall, ExtractionError, extract_call
+from app.candidates import Candidate, find_candidates
+from app.data_source import Conflict
 from app.claude_client import parse_with_claude
 from app.triangulation import Sighting, locate_fire
 
@@ -120,3 +122,78 @@ def choose_incident(call: dict, extraction: ExtractedCall, candidates: list[Cand
     if choice.incident_id is not None and choice.incident_id not in {c.incident_id for c in candidates}:
         raise GroupingError(f"incident {choice.incident_id} is not a candidate")
     return GroupingChoice(incident_id=choice.incident_id, reason=choice.reason.strip()[:500])
+
+
+AI = "ai"  # audit_log author of everything the AI does; the person who asked goes in details
+NEW_FIRE = "Sin incidentes cercanos: incidente nuevo."
+SAME_CLOSURE = "Mismo municipio que un corte ya abierto."
+NEW_CLOSURE = "Corte de carretera nuevo."
+
+
+def _find(rows: list[dict], row_id: int) -> dict | None:
+    return next((r for r in rows if r["id"] == row_id), None)
+
+
+def recalculate(source, incident_id: int) -> None:
+    """Re-place an AI incident from its calls. Incidents placed by hand keep their point."""
+    incident = _find(source.list_incidents(include_closed=True), incident_id)
+    if incident is None or incident["origin"] != "ai":
+        return
+    place = estimate_location(incident, source.list_calls(include_history=True), source.list_municipalities())
+    source.relocate_incident(incident_id, *(place or (None, None, None)), actor=AI)
+
+
+def _decide(source, call: dict, extraction: ExtractedCall, calls: list[dict],
+            client: Anthropic | None) -> tuple[int | None, dict, str]:
+    """The incident the call joins (None: a new one), the new incident's fields and the reason."""
+    towns = source.list_municipalities()
+    incidents = source.list_incidents()
+    new = {"custom_type": None, "description": call["text"][:500], "lat": None, "lon": None}
+    if classify(extraction) == "road_closure":
+        town = find_municipality(extraction.target_place, towns) or find_municipality(extraction.caller_place, towns)
+        new |= {"event_type": "road_closure", "municipality": town and town["name"]}
+        same = town and next((i for i in incidents if i["origin"] == AI and i["event_type"] == "road_closure"
+                              and i["municipality"] == town["name"] and i["verification_status"] != "dismissed"),
+                             None)
+        return (same["id"], new, SAME_CLOSURE) if same else (None, new, NEW_CLOSURE)
+    new |= {"event_type": "fire", "municipality": None if call["caller_lat"] is None
+            else nearest_municipality(call["caller_lat"], call["caller_lon"], towns)}
+    candidates = find_candidates(call, incidents, calls)
+    if not candidates:
+        return None, new, NEW_FIRE
+    choice = choose_incident(call, extraction, candidates, incidents, calls, client)
+    return choice.incident_id, new, choice.reason
+
+
+def group_call(source, call_id: int, requested_by: str, client: Anthropic | None = None) -> dict | None:
+    """One step of phase B (and later A): read the call, put it in an incident, re-place that incident.
+
+    If Claude fails the call stays ungrouped (GroupingError); only the extraction may have been saved.
+    """
+    calls = source.list_calls(include_history=True)
+    call = _find(calls, call_id)
+    if call is None:
+        return None
+    if call["incident_id"] is not None:
+        raise Conflict("call_already_grouped")
+    try:
+        extraction = extract_call(call["text"], client=client)
+        source.save_extraction(call_id, extraction.model_dump(mode="json"), extraction.bearing)
+        call = {**call, "extraction": extraction.model_dump(mode="json"), "observed_bearing": extraction.bearing}
+        calls = [call if c["id"] == call_id else c for c in calls]
+        incident_id, fields, reason = _decide(source, call, extraction, calls, client)
+    except (ExtractionError, GroupingError, anthropic.APIError, RuntimeError) as error:
+        source.log(AI, "call.grouping_failed", "call", call_id,
+                   details={"error": f"{type(error).__name__}: {error}", "requested_by": requested_by})
+        raise GroupingError(str(error)) from error
+    new_incident = incident_id is None
+    if new_incident:
+        incident_id = source.create_incident(fields, AI, origin=AI,
+                                             details={"requested_by": requested_by, "call_id": call_id})["id"]
+    # shortcut: two requests for the same call at once may leave an empty AI incident; a person dismisses it
+    source.set_call_incident(
+        call_id, incident_id, reason, AI, "call.grouped", reason,
+        {"incident_id": incident_id, "requested_by": requested_by, "new_incident": new_incident},
+        only_if_ungrouped=True)
+    recalculate(source, incident_id)
+    return _find(source.list_calls(include_history=True), call_id)

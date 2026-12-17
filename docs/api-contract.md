@@ -188,6 +188,18 @@ Salida (201): `{ "count": 20 }`. Los códigos llevan el día y el minuto de la c
 `app.evaluation`). 409 `seed_already_loaded` si ya se cargaron en ese minuto. En `audit_log`: un
 `call.received` por llamada y un `calls.seeded` con `{"count": 20}`.
 
+### POST /api/calls/{id}/group
+
+Implementado (diseño en `docs/superpowers/specs/2026-12-17-call-grouping-design.md`). Cualquier
+usuario con sesión. Sin cuerpo. La IA extrae los datos de la llamada (se guardan en `extraction` y
+`observed_bearing`), la une a un incidente abierto o abre uno nuevo (`origin: "ai"`, sin comprobar) y
+el código recalcula la posición de ese incidente. Un corte de carretera nunca se une a un fuego.
+
+Salida: la llamada actualizada, con `incident_id` y `grouping_reason`. 404 `call_not_found`;
+409 `call_already_grouped`; 502 `ai_failed` si la IA falla o tarda (la llamada queda sin agrupar).
+En `audit_log`, con autor `ai` y `requested_by` en `details`: `call.grouped`, `incident.created`,
+`incident.relocated` o `call.grouping_failed`.
+
 ### PUT /api/calls/{id}/incident
 
 ```json
@@ -199,7 +211,7 @@ Salida: la llamada actualizada. `incident_id: null` la separa.
 ### Incidentes (implementado; diseño en `docs/superpowers/specs/2026-12-17-incidents-design.md`)
 
 El autor de cada acción es el usuario de la sesión; no se envía `actor`. Crear incidentes a partir
-de llamadas (con o sin IA) queda para más adelante.
+de llamadas: ver `POST /api/calls/{id}/group`.
 
 Formato de un incidente:
 
@@ -213,6 +225,8 @@ Formato de un incidente:
 
 `event_type`: `generic`, `fire`, `collapse`, `traffic_accident`, `flood`, `rescue`, `road_closure` u
 `other` (este último exige `custom_type`, máx. 60). `lat`/`lon` son `null` si no está situado.
+`radius_m`: `0` si es un punto exacto, mayor que 0 si es una zona estimada por la IA (centro en
+`lat`/`lon`), `null` si no está situado.
 
 ### GET /api/incidents
 
