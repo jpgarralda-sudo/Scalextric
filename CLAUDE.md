@@ -37,7 +37,6 @@ data/       datos de partida y guion de llamadas simuladas
 
 ## Reglas que no se pueden romper
 
-- La pantalla deja claro que es una simulación: rótulo SIMULACIÓN visible en todas las vistas.
 - Geografía y nombres de lugares reales del Jiloca. Llamadas, incendios, medios y personas, siempre ficticios. Ningún dato personal real.
 - Nada militar.
 - La IA propone y la persona decide: Claude no confirma focos, no envía medios y no publica avisos.
