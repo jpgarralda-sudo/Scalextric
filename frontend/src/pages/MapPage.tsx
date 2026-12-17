@@ -2,21 +2,18 @@ import { useCallback, useEffect, useState } from 'react'
 import { CallPanel } from '../components/CallPanel'
 import { ClosureForm } from '../components/ClosureForm'
 import { ClosurePanel } from '../components/ClosurePanel'
+import { DeployedPanel } from '../components/DeployedPanel'
 import { IncidentForm } from '../components/IncidentForm'
 import { IncidentPanel } from '../components/IncidentPanel'
 import { JilocaMap } from '../components/JilocaMap'
-import { SectionList, type Section } from '../components/SectionList'
 import { loadCalls, useCalls } from '../data/calls'
 import { loadClosures, useClosures } from '../data/closures'
 import { loadIncidents, useIncidents } from '../data/incidents'
 import { useReference } from '../data/reference'
 import { loadRoads } from '../data/roads'
 import { nearRoads, trace, type Point, type Road, type Trace } from '../data/trace'
+import { loadVehicles } from '../data/vehicles'
 import type { Incident } from '../types/incidents'
-
-const SECTIONS: Section[] = [
-  { icon: 'truck', title: 'Medios desplegados', description: 'Dónde está cada medio y en qué estado.' },
-]
 
 export function MapPage() {
   const { error } = useReference()
@@ -81,10 +78,10 @@ export function MapPage() {
     if (created) setSelectedId(created.id)
   }, [])
 
-  // Calls, incidents and road closures change without anyone clicking here: calls arrive, the backend groups them every
-  // 20 s (AUTO_GROUP) and a call leaves the map at 24 hours. Fetch all three on open and every 20 s.
+  // Calls, incidents, road closures and vehicles change without anyone clicking here: calls arrive, the backend groups
+  // them every 20 s (AUTO_GROUP), someone else may move a vehicle, and a call leaves the map at 24 hours.
   useEffect(() => {
-    const refresh = () => Promise.all([loadCalls(), loadIncidents(), loadClosures()])
+    const refresh = () => Promise.all([loadCalls(), loadIncidents(), loadClosures(), loadVehicles()])
     refresh()
     const timer = setInterval(refresh, 20_000)
     return () => clearInterval(timer)
@@ -151,9 +148,9 @@ export function MapPage() {
       </div>
       <CallPanel incidents={incidents} selectedId={callId} onSelect={selectCall} />
       <ClosurePanel onNew={newClosure} tracing={roads !== null} />
+      <DeployedPanel onSelect={select} />
       {point && <IncidentForm point={point} onDone={done} />}
       {stretch && <ClosureForm stretch={stretch} onDone={closureDone} />}
-      <SectionList sections={SECTIONS} />
     </>
   )
 }

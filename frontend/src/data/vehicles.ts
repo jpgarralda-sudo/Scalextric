@@ -1,5 +1,5 @@
-// Vehicles come from GET and PATCH /api/vehicles.
-// Assignments (the destination) stay in memory until incidents exist (T30)
+// Vehicles come from GET and PATCH /api/vehicles; assignments (which incident each one is on)
+// from /api/assignments. The server decides both: after every change they are read again
 import { useSyncExternalStore } from 'react'
 import type { Assignment, ResourceStatus, Vehicle } from '../types/inventory'
 import { apiFetch, errorMessage, OFFLINE } from './api'
@@ -10,7 +10,6 @@ let vehicles: Vehicle[] = []
 let error: string | null = null
 // Vehicles waiting for the server; their controls are locked so answers cannot cross
 let pending: ReadonlySet<number> = new Set()
-
 
 const listeners = new Set<() => void>()
 
@@ -34,82 +33,71 @@ export function resetVehicles() {
   emit()
 }
 
-// Called by session.ts once someone is logged in
-export async function loadVehicles() {
-  error = null
+async function getList<T>(url: string): Promise<T[] | null> {
+  const response = await apiFetch(url)
+  if (response.ok) return response.json()
+  error = await errorMessage(response)
+  return null
+}
+
+// Vehicles and active assignments together, so the screen never mixes old and new
+async function reload() {
   try {
-    const response = await apiFetch('/api/vehicles')
-    if (response.ok) vehicles = await response.json()
-    else error = await errorMessage(response)
+    const [nextVehicles, nextAssignments] = await Promise.all([
+      getList<Vehicle>('/api/vehicles'),
+      getList<Assignment>('/api/assignments?active=true'),
+    ])
+    if (nextVehicles) vehicles = nextVehicles
+    if (nextAssignments) assignments = nextAssignments
   } catch {
     error = OFFLINE
   }
   emit()
 }
 
-// The screen changes only after the server has saved the new status
-// municipalityCode only on a dispatch: the server keeps it in audit_log
-export async function setVehicleStatus(
-  id: number,
-  status: ResourceStatus,
-  municipalityCode?: string,
-): Promise<boolean> {
-  if (pending.has(id)) return false
-  pending = new Set(pending).add(id)
+// Called by session.ts once someone is logged in, by the map while it is open and after closing an incident
+export async function loadVehicles() {
+  error = null
+  await reload()
+}
+
+// One change at a time per vehicle. The screen changes only after the server has saved it
+async function change(vehicleId: number, url: string, method: 'PATCH' | 'POST', body?: object): Promise<boolean> {
+  if (pending.has(vehicleId)) return false
+  pending = new Set(pending).add(vehicleId)
+  error = null
   emit()
+  let saved = false
   try {
-    const response = await apiFetch(`/api/vehicles/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status, municipality_code: municipalityCode }),
+    const response = await apiFetch(url, {
+      method,
+      headers: body && { 'Content-Type': 'application/json' },
+      body: body && JSON.stringify(body),
     })
-    if (!response.ok) {
-      error = await errorMessage(response)
-      return false
-    }
-    const saved: Vehicle = await response.json()
-    vehicles = vehicles.map((vehicle) => (vehicle.id === id ? saved : vehicle))
-    error = null
+    saved = response.ok
+    if (!saved) error = await errorMessage(response)
   } catch {
     error = OFFLINE
-    return false
-  } finally {
-    pending = new Set([...pending].filter((item) => item !== id))
-    emit()
   }
-  // Back at base or out of service: the vehicle no longer works on an emergency
-  if (status === 'available' || status === 'out_of_service') {
-    const now = new Date().toISOString()
-    assignments = assignments.map((item) =>
-      item.vehicle_id === id && !item.released_at ? { ...item, released_at: now } : item,
-    )
-  }
+  // Also after a refusal: someone else may have changed it meanwhile
+  await reload()
+  pending = new Set([...pending].filter((item) => item !== vehicleId))
   emit()
-  return true
+  return saved
 }
+
+export const setVehicleStatus = (id: number, status: ResourceStatus) =>
+  change(id, `/api/vehicles/${id}`, 'PATCH', { status })
+
+// Only a person triggers these two. The server checks breakdown, ITV, crew and availability
+export const assignVehicle = (incidentId: number, vehicleId: number) =>
+  change(vehicleId, `/api/incidents/${incidentId}/assignments`, 'POST', { vehicle_id: vehicleId })
+
+export const releaseAssignment = (assignment: Assignment) =>
+  change(assignment.vehicle_id, `/api/assignments/${assignment.id}/release`, 'POST')
 
 export const isFree = (vehicle: Vehicle) =>
   vehicle.status === 'available' && vehicle.crew_count >= vehicle.min_crew && vehicle.blocked_by.length === 0
-
-// Only a person triggers this. The API must enforce the same rule (T20)
-export async function sendVehicle(id: number, municipalityCode: string, assignedBy: string) {
-  const vehicle = vehicles.find((item) => item.id === id)
-  if (!vehicle || !isFree(vehicle)) return
-  if (!(await setVehicleStatus(id, 'en_route', municipalityCode))) return
-
-  assignments = [
-    ...assignments,
-    {
-      id: assignments.length + 1,
-      vehicle_id: id,
-      municipality_code: municipalityCode,
-      assigned_by: assignedBy,
-      assigned_at: new Date().toISOString(),
-      released_at: null,
-    },
-  ]
-  emit()
-}
 
 export function useVehicles() {
   return useSyncExternalStore(subscribe, () => vehicles)

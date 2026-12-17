@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Navigate, useLocation } from 'react-router'
+import { Navigate } from 'react-router'
 import { Logo } from '../components/Logo'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { TownMapBackdrop } from '../components/TownMapBackdrop'
@@ -7,12 +7,11 @@ import { login, useSession } from '../data/session'
 
 export function LoginPage() {
   const { user } = useSession()
-  const location = useLocation()
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
 
-  // Back to the page the person wanted before being sent here
-  if (user) return <Navigate to={location.state?.from ?? '/'} replace />
+  // Signing in always lands on the home page, whatever page was open before
+  if (user) return <Navigate to="/" replace />
 
   return (
     <div className="login-screen">

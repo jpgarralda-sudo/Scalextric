@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import { useReference } from '../data/reference'
 import type { Point, Road } from '../data/trace'
 import type { RoadClosure } from '../types/closures'
+import { useAssignments } from '../data/vehicles'
 import { callTime, isRecent, type Call } from '../types/calls'
 import { incidentTitle, VERIFICATION_LABELS, type Incident } from '../types/incidents'
 import { EVENT_ICON, SHAPES } from './iconShapes'
@@ -48,7 +49,7 @@ type Props = {
 }
 
 // The marker states its verification with its border style, not only its color (see index.css)
-function incidentIcon(incident: Incident, selected: boolean) {
+function incidentIcon(incident: Incident, selected: boolean, vehicles: number) {
   const classes = ['incident-marker', `is-${incident.verification_status}`]
   if (incident.closed_at) classes.push('is-closed')
   if (selected) classes.push('is-selected')
@@ -57,7 +58,7 @@ function incidentIcon(incident: Incident, selected: boolean) {
     className: '',
     html:
       `<span class="${classes.join(' ')}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">` +
-      `<path d="${SHAPES[EVENT_ICON[incident.event_type]]}"/></svg></span>`,
+      `<path d="${SHAPES[EVENT_ICON[incident.event_type]]}"/></svg>${vehicles ? `<b>${vehicles}</b>` : ''}</span>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   })
@@ -67,6 +68,7 @@ export function JilocaMap({ closures, incidents, calls, selectedCallId, selected
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const { bases, municipalities, localities } = useReference()
+  const assignments = useAssignments()
 
   // The map is created once; each kind of point has its own layer below
   useEffect(() => {
@@ -189,7 +191,10 @@ export function JilocaMap({ closures, incidents, calls, selectedCallId, selected
     for (const incident of incidents) {
       if (incident.lat === null || incident.lon === null) continue // not located: list only
       const state = incident.closed_at ? 'Cerrado' : VERIFICATION_LABELS[incident.verification_status]
+      // Vehicles have no position of their own: the marker only counts those sent here
+      const vehicles = assignments.filter((item) => item.incident_id === incident.id).length
       const lines = [`${incident.code} · ${incidentTitle(incident)} · ${state}`]
+      if (vehicles) lines.push(`Medios asignados: ${vehicles}`)
       if (incident.origin === 'ai') lines.push('Propuesto por IA · posición estimada')
       // An estimated zone: dashed circle, so it does not read as an exact or confirmed position
       if (incident.radius_m) {
@@ -202,7 +207,7 @@ export function JilocaMap({ closures, incidents, calls, selectedCallId, selected
         }).addTo(layer)
       }
       L.marker([incident.lat, incident.lon], {
-        icon: incidentIcon(incident, incident.id === selectedId),
+        icon: incidentIcon(incident, incident.id === selectedId, vehicles),
         zIndexOffset: incident.id === selectedId ? 1000 : 0,
       })
         .bindTooltip(textTooltip(lines), { direction: 'top' })
@@ -212,7 +217,7 @@ export function JilocaMap({ closures, incidents, calls, selectedCallId, selected
     return () => {
       layer.remove()
     }
-  }, [incidents, selectedId, onSelect])
+  }, [incidents, assignments, selectedId, onSelect])
 
   // Tracing a closure: show the roads and take the clicks on the map
   useEffect(() => {

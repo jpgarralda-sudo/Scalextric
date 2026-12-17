@@ -6,8 +6,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app import (admin, admin_resources, auth, auto_grouping, calls, equipment, incidents, reference,
-                 road_closures, vehicles)
+from app import (admin, admin_resources, assignments, auth, auto_grouping, calls, equipment, incidents,
+                 reference, road_closures, vehicles)
 
 
 @asynccontextmanager
@@ -38,6 +38,7 @@ app.include_router(incidents.router, dependencies=[Depends(auth.current_user)])
 app.include_router(road_closures.router, dependencies=[Depends(auth.current_user)])
 app.include_router(calls.router, dependencies=[Depends(auth.current_user)])
 app.include_router(calls.admin_router)
+app.include_router(assignments.router, dependencies=[Depends(auth.current_user)])
 app.include_router(equipment.router, dependencies=[Depends(auth.current_user)])
 
 

@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Incident, NewIncident, Verification } from '../types/incidents'
 import { apiFetch, errorMessage, OFFLINE } from './api'
+import { loadVehicles } from './vehicles'
 
 let incidents: Incident[] = []
 let error: string | null = null
@@ -83,6 +84,7 @@ export async function verifyIncident(id: number, status: Verification, text: str
 
 export async function closeIncident(id: number, reason: string) {
   const result = await send(`/api/incidents/${id}/close`, { reason })
+  if (typeof result !== 'string') await loadVehicles() // closing releases its vehicles
   return typeof result === 'string' ? result : null
 }
 

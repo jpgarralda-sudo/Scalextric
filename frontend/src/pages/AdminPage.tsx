@@ -60,9 +60,11 @@ const ACTIONS: Record<string, string> = {
   'maintenance.updated': 'Edición de parte',
   'maintenance.closed': 'Parte cerrado',
   'maintenance.reopened': 'Parte reabierto',
+  'assignment.created': 'Medio enviado',
+  'assignment.released': 'Medio liberado',
 }
-const ENTITIES: Record<string, string> = { vehicle: 'Vehículo', user: 'Usuario', base: 'Base', personnel: 'Personal', equipment: 'Material', maintenance: 'Mantenimiento' }
-const DETAIL_KEYS: Record<string, string> = { from: 'de', to: 'a', municipality_code: 'municipio' }
+const ENTITIES: Record<string, string> = { vehicle: 'Vehículo', user: 'Usuario', base: 'Base', personnel: 'Personal', equipment: 'Material', maintenance: 'Mantenimiento', assignment: 'Asignación' }
+const DETAIL_KEYS: Record<string, string> = { from: 'de', to: 'a', municipality_code: 'municipio', incident_id: 'incidente', vehicle_id: 'vehículo' }
 
 const BASE_COLUMNS: Column<AdminBase>[] = [
   { label: 'Nombre', value: (b) => b.name },
@@ -366,11 +368,13 @@ export function AdminPage() {
       <p className="lead">Usuarios, servicios y recursos de la plataforma, y registro de acciones.</p>
       {/* Not a <nav>: the header's tab styles apply to every nav element */}
       <div className="admin-index" role="navigation" aria-label="Apartados de administración">
-        <a href="#users-title">Usuarios</a> · <a href="#bases-title">Bases</a> ·{' '}
-        <a href="#vehicles-title">Vehículos</a> · <a href="#personnel-title">Personal</a> ·{' '}
-        <a href="#equipment-title">Material</a> ·{' '}
-        <a href="#maintenance-title">Mantenimiento</a> ·{' '}
-        <a href="#calls-seed-title">Llamadas de prueba</a> ·{' '}
+        <a href="#users-title">Usuarios</a>
+        <a href="#bases-title">Bases</a>
+        <a href="#vehicles-title">Vehículos</a>
+        <a href="#personnel-title">Personal</a>
+        <a href="#equipment-title">Material</a>
+        <a href="#maintenance-title">Mantenimiento</a>
+        <a href="#calls-seed-title">Llamadas de prueba</a>
         <a href="#audit-title">Registro</a>
       </div>
 
