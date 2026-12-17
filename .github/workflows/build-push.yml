@@ -1,32 +1,33 @@
-# =================================================================
-# build-push.yml — Construye las imágenes Docker y las sube a Harbor
+﻿# =================================================================
+# build-push.yml â€” Construye las imÃ¡genes Docker y las sube a Harbor
 #
-# CUÁNDO SE EJECUTA
-# -----------------
-# - Push a main: automáticamente tras fusionar un PR.
-# - workflow_dispatch: manualmente desde la pestaña Actions de GitHub.
-# - workflow_call: lo invoca ci-cd.yml después de las comprobaciones previas.
+# VERSIONING
+# ----------
+# La versiÃ³n se lee de frontend/package.json (campo "version").
+# Para publicar una nueva versiÃ³n:
+#   1. Edita frontend/package.json: "version": "1.2.3"
+#   2. Haz commit y push a main (o lanza el workflow manualmente).
+# Las imÃ¡genes se etiquetan con:
+#   v1.2.3    â€” versiÃ³n semÃ¡ntica (nunca se sobreescribe una vez publicada)
+#   latest    â€” siempre apunta al Ãºltimo build de main
+#   sha-xxxx  â€” hash corto del commit para trazabilidad exacta
 #
-# QUÉ CONSTRUYE
-# -------------
-# Dos imágenes en paralelo (jobs independientes):
-#   scalextric-backend   — FastAPI en Python
-#   scalextric-frontend  — React SPA servida por nginx
-#
-# ETIQUETAS QUE GENERA
+# PRE-CHECK DE VERSIÃ“N
 # --------------------
-#   latest          — siempre apunta al último build de main
-#   sha-<7 chars>   — hash corto del commit para trazabilidad
+# Antes de construir nada, el job "version-check" consulta la API v2 de Harbor
+# para saber si la etiqueta v{version} ya existe. Si existe en cualquiera de
+# las dos imÃ¡genes (backend o frontend), el pipeline falla con un mensaje claro.
+# Incrementa el campo "version" en frontend/package.json para continuar.
 #
-# VARIABLES DE REPOSITORIO REQUERIDAS (Settings → Variables)
+# VARIABLES DE REPOSITORIO REQUERIDAS (Settings â†’ Variables)
 # ----------------------------------------------------------
 #   HARBOR_URL      URL del registro Harbor sin protocolo (ej. registry.midominio.com)
 #   HARBOR_PROJECT  Nombre del proyecto Harbor          (ej. scalextric)
 #
-# SECRETOS REQUERIDOS (Settings → Secrets and variables → Actions)
+# SECRETOS REQUERIDOS (Settings â†’ Secrets and variables â†’ Actions)
 # ----------------------------------------------------------------
 #   HARBOR_USERNAME  Usuario del registro Harbor
-#   HARBOR_PASSWORD  Contraseña del registro Harbor
+#   HARBOR_PASSWORD  ContraseÃ±a del registro Harbor
 # =================================================================
 
 name: Build y Push a Harbor
@@ -37,19 +38,15 @@ on:
   workflow_dispatch:
   workflow_call:
     outputs:
-      backend-image:
-        description: "Nombre completo de la imagen del backend con etiqueta SHA"
-        value: ${{ jobs.build-backend.outputs.image }}
-      frontend-image:
-        description: "Nombre completo de la imagen del frontend con etiqueta SHA"
-        value: ${{ jobs.build-frontend.outputs.image }}
+      version:
+        description: "VersiÃ³n semÃ¡ntica extraÃ­da de package.json (sin la v)"
+        value: ${{ jobs.extract-version.outputs.version }}
     secrets:
       HARBOR_USERNAME:
         required: true
       HARBOR_PASSWORD:
         required: true
 
-# Cancelar builds obsoletos si llega un nuevo push antes de que termine
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -57,17 +54,86 @@ concurrency:
 jobs:
 
   # ---------------------------------------------------------------
+  # JOB: extract-version
+  # Lee la versiÃ³n de frontend/package.json y la expone como output.
+  # ---------------------------------------------------------------
+  extract-version:
+    name: Extraer versiÃ³n
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.pkg.outputs.version }}
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Leer versiÃ³n de package.json
+        id: pkg
+        run: |
+          VERSION=$(node -p "require('./frontend/package.json').version")
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "VersiÃ³n detectada: $VERSION"
+
+  # ---------------------------------------------------------------
+  # JOB: version-check
+  # Consulta la API v2 de Harbor para verificar que la etiqueta
+  # v{version} NO existe ya. Si existe, falla antes del build.
+  # ---------------------------------------------------------------
+  version-check:
+    name: Comprobar versiÃ³n en Harbor
+    needs: extract-version
+    runs-on: ubuntu-latest
+    env:
+      VERSION: "v${{ needs.extract-version.outputs.version }}"
+      HARBOR_URL: ${{ vars.HARBOR_URL }}
+      HARBOR_PROJECT: ${{ vars.HARBOR_PROJECT }}
+    steps:
+      - name: Verificar que v${{ needs.extract-version.outputs.version }} no existe en Harbor
+        run: |
+          set -euo pipefail
+
+          check_image() {
+            local repo="$1"
+            local url="https://${HARBOR_URL}/v2/${HARBOR_PROJECT}/${repo}/manifests/${VERSION}"
+            local code
+            for accept in \
+              "application/vnd.docker.distribution.manifest.v2+json" \
+              "application/vnd.oci.image.manifest.v1+json"; do
+              code=$(curl --silent --output /dev/null --write-out "%{http_code}" \
+                --max-time 15 --connect-timeout 5 \
+                -u "${{ secrets.HARBOR_USERNAME }}:${{ secrets.HARBOR_PASSWORD }}" \
+                -H "Accept: ${accept}" \
+                "${url}" 2>/dev/null || echo "000")
+              [ "$code" = "200" ] && echo "200" && return
+            done
+            echo "$code"
+          }
+
+          BACKEND_CODE=$(check_image  "scalextric-backend")
+          FRONTEND_CODE=$(check_image "scalextric-frontend")
+
+          echo "Backend  ${VERSION}: HTTP ${BACKEND_CODE}"
+          echo "Frontend ${VERSION}: HTTP ${FRONTEND_CODE}"
+
+          if [ "$BACKEND_CODE" = "200" ] || [ "$FRONTEND_CODE" = "200" ]; then
+            echo ""
+            echo "ERROR: La versiÃ³n ${VERSION} ya existe en Harbor."
+            echo "  â†’ Incrementa \"version\" en frontend/package.json y vuelve a lanzar el pipeline."
+            exit 1
+          fi
+
+          echo "OK â€” ${VERSION} no existe en Harbor. Procediendo con el build."
+
+  # ---------------------------------------------------------------
   # JOB: build-backend
-  # Construye la imagen de FastAPI y la publica en Harbor
+  # Se ejecuta en paralelo con build-frontend despuÃ©s de version-check.
   # ---------------------------------------------------------------
   build-backend:
     name: Backend (FastAPI)
+    needs: [extract-version, version-check]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-    outputs:
-      image: ${{ steps.meta.outputs.tags }}
 
     steps:
       - name: Checkout del repositorio
@@ -76,8 +142,6 @@ jobs:
       - name: Configurar Docker Buildx
         uses: docker/setup-buildx-action@v3
         with:
-          # Permite acceder a registros Harbor con certificados autofirmados.
-          # Eliminar estas líneas si tu Harbor tiene un certificado TLS válido.
           buildkitd-config-inline: |
             [registry."${{ vars.HARBOR_URL }}"]
               http = false
@@ -96,11 +160,13 @@ jobs:
         with:
           images: ${{ vars.HARBOR_URL }}/${{ vars.HARBOR_PROJECT }}/scalextric-backend
           tags: |
+            type=raw,value=v${{ needs.extract-version.outputs.version }}
             type=raw,value=latest
             type=sha,format=short
           labels: |
             org.opencontainers.image.title=Scalextric Backend
-            org.opencontainers.image.description=API FastAPI del centro de emergencias del Jiloca (simulación)
+            org.opencontainers.image.description=API FastAPI del centro de emergencias del Jiloca (simulaciÃ³n)
+            org.opencontainers.image.version=${{ needs.extract-version.outputs.version }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
 
@@ -112,22 +178,19 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # La caché de GitHub Actions acelera los builds posteriores
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
 
   # ---------------------------------------------------------------
   # JOB: build-frontend
-  # Construye la SPA React con Vite y la sirve desde nginx
   # ---------------------------------------------------------------
   build-frontend:
     name: Frontend (React + nginx)
+    needs: [extract-version, version-check]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-    outputs:
-      image: ${{ steps.meta.outputs.tags }}
 
     steps:
       - name: Checkout del repositorio
@@ -154,11 +217,13 @@ jobs:
         with:
           images: ${{ vars.HARBOR_URL }}/${{ vars.HARBOR_PROJECT }}/scalextric-frontend
           tags: |
+            type=raw,value=v${{ needs.extract-version.outputs.version }}
             type=raw,value=latest
             type=sha,format=short
           labels: |
             org.opencontainers.image.title=Scalextric Frontend
-            org.opencontainers.image.description=SPA React del centro de emergencias del Jiloca (simulación)
+            org.opencontainers.image.description=SPA React del centro de emergencias del Jiloca (simulaciÃ³n)
+            org.opencontainers.image.version=${{ needs.extract-version.outputs.version }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
 
@@ -172,3 +237,4 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
+

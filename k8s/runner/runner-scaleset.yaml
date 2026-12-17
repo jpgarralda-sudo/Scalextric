@@ -1,0 +1,54 @@
+# =================================================================
+# k8s/runner/runner-scaleset.yaml  — valores para helm install
+#
+# IMPORTANTE: Este fichero NO se aplica con "kubectl apply".
+# El ARC controller requiere que el AutoscalingRunnerSet se cree
+# a través de su propio Helm chart. Con kubectl apply el controller
+# lo elimina con: "autoscalingRunnerSetVersion doesn't match".
+#
+# PREREQ (una sola vez si ARC no está instalado):
+#   helm install arc \
+#     oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set-controller \
+#     --namespace arc-systems --create-namespace
+#   kubectl wait --for=condition=established \
+#     crd/autoscalingrunnersets.actions.github.com --timeout=60s
+#
+# INSTALACIÓN del runner (desde server1):
+#   helm install scalextric-runner \
+#     oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set \
+#     --namespace scalextric \
+#     -f k8s/runner/runner-scaleset.yaml
+#
+# ACTUALIZACIÓN (si cambias algún valor):
+#   helm upgrade scalextric-runner \
+#     oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set \
+#     --namespace scalextric \
+#     -f k8s/runner/runner-scaleset.yaml
+#
+# VERIFICACIÓN:
+#   helm list -n scalextric
+#   kubectl get autoscalingrunnersets -n scalextric
+# =================================================================
+
+githubConfigUrl: https://github.com/jpgarralda-sudo/Scalextric
+githubConfigSecret: scalextric-github-secret
+runnerScaleSetName: scalextric
+minRunners: 0
+maxRunners: 3
+
+template:
+  spec:
+    serviceAccountName: scalextric-runner
+    containers:
+      - name: runner
+        image: ghcr.io/actions/actions-runner:latest
+        env:
+          - name: ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER
+            value: "false"
+        resources:
+          requests:
+            cpu: "200m"
+            memory: "256Mi"
+          limits:
+            cpu: "1000m"
+            memory: "1Gi"

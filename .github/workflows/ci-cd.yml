@@ -1,32 +1,35 @@
 # =================================================================
-# ci-cd.yml — Pipeline completo: build → push → deploy
-#
-# CUÁNDO SE EJECUTA
-# -----------------
-# Solo manualmente (workflow_dispatch) para evitar deploys accidentales.
-# Si quieres despliegue automático tras fusionar a main, cambia el trigger a:
-#   push:
-#     branches: [main]
+# ci-cd.yml — Pipeline completo: build → push → tag Git → deploy
 #
 # FLUJO
 # -----
-# 1. build-push (paralelo backend + frontend) → imágenes en Harbor
-# 2. deploy → actualiza los Deployments de Kubernetes
+# 1. build-push  — comprueba que la versión no existe, construye y sube
+#                  las imágenes con v{version}, latest y sha
+# 2. create-tag  — crea el tag Git v{version} en el repositorio
+# 3. deploy      — actualiza los Deployments de Kubernetes con v{version}
 #
-# VARIABLES Y SECRETOS NECESARIOS
-# --------------------------------
+# VERSIONING
+# ----------
+# La versión la determina el campo "version" de frontend/package.json.
+# Para publicar una nueva versión, edita ese fichero ANTES de lanzar
+# este workflow. Si el tag v{version} ya existe en Git, el pipeline falla.
+#
+# CUÁNDO EJECUTARLO
+# -----------------
+# Solo manualmente (workflow_dispatch).
+#
+# VARIABLES Y SECRETOS
+# --------------------
 # Ver build-push.yml y deploy.yml para la lista completa.
 # =================================================================
 
-name: CI/CD — Build, Push y Deploy
+name: CI/CD — Build, Push, Tag y Deploy
 
 on:
   workflow_dispatch:
-    inputs:
-      tag:
-        description: "Etiqueta a desplegar tras el build (vacío = latest)"
-        required: false
-        default: "latest"
+
+permissions:
+  contents: write
 
 jobs:
 
@@ -37,13 +40,44 @@ jobs:
       HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
       HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
 
+  # ---------------------------------------------------------------
+  # JOB: create-tag
+  # Crea el tag Git v{version} en el repositorio.
+  # Falla si el tag ya existe (protege contra sobreescribir una release).
+  # ---------------------------------------------------------------
+  create-tag:
+    name: Crear tag Git
+    needs: build-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Crear y publicar tag v${{ needs.build-push.outputs.version }}
+        run: |
+          VERSION="${{ needs.build-push.outputs.version }}"
+          TAG="v${VERSION}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code origin "refs/tags/${TAG}" > /dev/null 2>&1; then
+            echo "ERROR: El tag ${TAG} ya existe en el repositorio."
+            echo "Incrementa la versión en frontend/package.json antes de volver a lanzar el pipeline."
+            exit 1
+          fi
+
+          git tag -a "${TAG}" -m "Release ${TAG} — $(date -u '+%Y-%m-%d %H:%M UTC')"
+          git push origin "${TAG}"
+          echo "Tag ${TAG} creado y publicado."
+
   deploy:
     name: Deploy
-    needs: build-push
+    needs: [build-push, create-tag]
     uses: ./.github/workflows/deploy.yml
     with:
-      tag: ${{ github.event.inputs.tag || 'latest' }}
-    secrets:
-      K8S_API_SERVER: ${{ secrets.K8S_API_SERVER }}
-      K8S_API_PORT: ${{ secrets.K8S_API_PORT }}
-      K8S_TOKEN: ${{ secrets.K8S_TOKEN }}
+      tag: "v${{ needs.build-push.outputs.version }}"
+    # No se pasan secretos K8S_*: el runner self-hosted usa las credenciales
+    # in-cluster (ARC) o el kubeconfig de server1 automáticamente
