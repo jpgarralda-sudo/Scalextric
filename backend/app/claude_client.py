@@ -29,3 +29,15 @@ def ask_claude(prompt: str, client: Anthropic | None = None) -> str:
         messages=[{"role": "user", "content": prompt}],
     )
     return "".join(block.text for block in message.content if block.type == "text")
+
+
+def parse_with_claude(system: str, prompt: str, output_format: type, client: Anthropic | None = None):
+    """Send one message and return the reply already validated against a Pydantic model."""
+    client = client or get_client()
+    return client.messages.parse(
+        model=MODEL,
+        max_tokens=1024,
+        system=system,
+        messages=[{"role": "user", "content": prompt}],
+        output_format=output_format,
+    )
