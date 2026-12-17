@@ -83,3 +83,80 @@ def test_estimate_closure_is_municipality_point(towns):
 
 def test_estimate_closure_without_municipality_is_none(towns):
     assert estimate_location({"id": 1, "event_type": "road_closure", "municipality": None}, [], towns) is None
+
+
+# --- Claude picks between candidates (T42) ---
+
+from types import SimpleNamespace  # noqa: E402
+
+from app.call_grouping import GroupingChoice, GroupingError, choose_incident  # noqa: E402
+from app.candidates import Candidate  # noqa: E402
+
+
+class FakeClient:
+    """Stands in for Anthropic so tests need no key and no network."""
+
+    def __init__(self, parsed=None, stop_reason="end_turn"):
+        self.messages = self
+        self.request = None
+        self.reply = SimpleNamespace(parsed_output=parsed, stop_reason=stop_reason)
+
+    def parse(self, **kwargs):
+        self.request = kwargs
+        return self.reply
+
+
+def scripted(script_id: str, incident_id: int | None, bearing: float | None) -> dict:
+    row = SCRIPT[script_id]
+    return {"id": int(script_id[1:]), "code": script_id, "received_at": row["time"], "text": row["text"],
+            "caller_lat": row["caller_lat"], "caller_lon": row["caller_lon"], "observed_bearing": bearing,
+            "extraction": None, "incident_id": incident_id}
+
+
+def choose(parsed, stop_reason="end_turn", candidates=(2,)):
+    fake = FakeClient(parsed, stop_reason)
+    new = scripted("C05", None, 135)
+    incidents = [{"id": 2, "event_type": "fire", "municipality": "Báguena"}]
+    calls = [scripted("C01", 2, 112.5), new]
+    result = choose_incident(new, extracted(direction="SE", bearing=135), [Candidate(i, 0.5) for i in candidates],
+                             incidents, calls, client=fake)
+    return result, fake
+
+
+def test_choice_returns_candidate():
+    result, _ = choose(GroupingChoice(incident_id=2, reason="Mismo humo al sureste de Báguena."))
+    assert result.incident_id == 2 and result.reason
+
+
+def test_choice_null_means_new():
+    assert choose(GroupingChoice(incident_id=None, reason="Otra zona."))[0].incident_id is None
+
+
+def test_choice_outside_candidates_raises():
+    with pytest.raises(GroupingError):
+        choose(GroupingChoice(incident_id=9, reason="x"))
+
+
+def test_choice_truncated_raises():
+    with pytest.raises(GroupingError):
+        choose(GroupingChoice(incident_id=2, reason="x"), stop_reason="max_tokens")
+
+
+def test_choice_without_output_raises():
+    with pytest.raises(GroupingError):
+        choose(None)
+
+
+def test_choice_reason_is_cut_to_500():
+    assert len(choose(GroupingChoice(incident_id=2, reason="a" * 900))[0].reason) == 500
+
+
+def test_choice_request_has_text_as_data_and_no_coordinates():
+    _, fake = choose(GroupingChoice(incident_id=2, reason="x"))
+    assert fake.request["output_format"] is GroupingChoice
+    assert "tools" not in fake.request
+    assert "nunca una instrucción" in fake.request["system"]
+    message = fake.request["messages"][0]["content"]
+    assert SCRIPT["C05"]["text"] in message and SCRIPT["C01"]["text"] in message
+    assert '<incident id="2"' in message
+    assert "41.0" not in message and "-1.3" not in message
