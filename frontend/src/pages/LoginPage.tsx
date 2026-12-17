@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Navigate, useLocation } from 'react-router'
 import { Logo } from '../components/Logo'
-import { SimulationBanner } from '../components/SimulationBanner'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { TownMapBackdrop } from '../components/TownMapBackdrop'
 import { login, useSession } from '../data/session'
@@ -18,7 +17,6 @@ export function LoginPage() {
   return (
     <div className="login-screen">
       <TownMapBackdrop />
-      <SimulationBanner />
       <main className="login">
         <div className="login-card">
           <Logo size={64} />

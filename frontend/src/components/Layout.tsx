@@ -4,7 +4,6 @@ import { logout, useSession } from '../data/session'
 import { ContourLines } from './ContourLines'
 import { Icon } from './Icon'
 import { Logo } from './Logo'
-import { SimulationBanner } from './SimulationBanner'
 import { ThemeToggle } from './ThemeToggle'
 
 export function Layout() {
@@ -15,7 +14,6 @@ export function Layout() {
   return (
     <>
       <header className="app-header">
-        <SimulationBanner />
         <div className="app-bar">
           <ContourLines />
           <span className="app-title brand">
