@@ -38,6 +38,7 @@ export type Incident = {
   description: string | null
   lat: number | null // null: not located yet
   lon: number | null
+  radius_m: number | null // 0: exact point; above 0: zone estimated from calls (AI); null: not located
   origin: 'manual' | 'ai'
   created_by: string | null
   created_at: string

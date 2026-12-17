@@ -78,6 +78,20 @@ class Conflict(Exception):
         self.code = code
 
 
+def _default_radius(fields: dict) -> float | None:
+    """A placed point is exact (0); an incident with no position has no radius either."""
+    return None if fields.get("lat") is None else 0
+
+
+def _relocation(incident: dict, lat, lon, radius_m, municipality: str | None) -> dict | None:
+    """audit_log details of moving an incident, or None if nothing changes. municipality None keeps it."""
+    old, new = [incident["lat"], incident["lon"], incident["radius_m"]], [lat, lon, radius_m]
+    details = {"from": old, "to": new} if old != new else {}
+    if municipality and municipality != incident["municipality"]:
+        details["municipality"] = [incident["municipality"], municipality]
+    return details or None
+
+
 def _as_json(details: dict | None) -> dict | None:
     """audit_log details as stored in jsonb: dates become ISO text."""
     return json.loads(json.dumps(details, default=str)) if details else None
@@ -470,14 +484,41 @@ class CsvSource:
         return [dict(i) for i in sorted(self._incidents.values(), key=lambda i: i["id"], reverse=True)
                 if include_closed or i["closed_at"] is None]
 
-    def create_incident(self, fields: dict, actor: str) -> dict:
-        incident = {**fields, "id": len(self._incidents) + 1, "origin": "manual", "created_by": actor,
+    def create_incident(self, fields: dict, actor: str, origin: str = "manual", details: dict | None = None) -> dict:
+        incident = {"radius_m": _default_radius(fields), **fields, "id": len(self._incidents) + 1,
+                    "origin": origin, "created_by": actor,
                     "created_at": datetime.now(timezone.utc), "verification_status": "unverified",
                     "verification_source": None, "verified_by": None, "verified_at": None,
                     "closed_at": None, "closed_by": None, "closure_reason": None}
         self._incidents[incident["id"]] = incident
-        self.log(actor, "incident.created", "incident", incident["id"])
+        self.log(actor, "incident.created", "incident", incident["id"], details=details)
         return dict(incident)
+
+    def relocate_incident(self, incident_id: int, lat: float | None, lon: float | None, radius_m: float | None,
+                          actor: str, municipality: str | None = None) -> None:
+        incident = self._incidents[incident_id]
+        details = _relocation(incident, lat, lon, radius_m, municipality)
+        if details:
+            incident.update(lat=lat, lon=lon, radius_m=radius_m, municipality=municipality or incident["municipality"])
+            self.log(actor, "incident.relocated", "incident", incident_id, details=details)
+
+    def _call(self, call_id: int) -> dict | None:
+        return next((c for c in self._calls if c["id"] == call_id), None)
+
+    def save_extraction(self, call_id: int, extraction: dict, bearing: float | None) -> None:
+        self._call(call_id).update(extraction=extraction, observed_bearing=bearing)
+
+    def set_call_incident(self, call_id: int, incident_id: int | None, grouping_reason: str, actor: str,
+                          action: str, reason: str | None = None, details: dict | None = None,
+                          only_if_ungrouped: bool = False) -> dict | None:
+        call = self._call(call_id)
+        if call is None:
+            return None
+        if only_if_ungrouped and call["incident_id"] is not None:
+            raise Conflict("call_already_grouped")
+        call.update(incident_id=incident_id, grouping_reason=grouping_reason)
+        self.log(actor, action, "call", call_id, reason, details)
+        return dict(call)
 
     def verify_incident(self, incident_id: int, status: str, source: str | None, actor: str,
                         reason: str | None) -> dict | None:
@@ -564,6 +605,7 @@ _INCIDENT_SELECT = (
     "SELECT id, event_type, custom_type, municipality, description,"
     " extensions.st_y(estimated_zone::extensions.geometry) AS lat,"
     " extensions.st_x(estimated_zone::extensions.geometry) AS lon,"
+    " estimated_radius_m::float8 AS radius_m,"
     " origin, created_by, created_at, verification_status, verification_source, verified_by, verified_at,"
     " closed_at, closed_by, closure_reason FROM incidents"
 )
@@ -825,15 +867,51 @@ class DbSource:
             return conn.execute(_INCIDENT_SELECT + " WHERE %(all)s OR closed_at IS NULL ORDER BY id DESC",
                                 {"all": include_closed}).fetchall()
 
-    def create_incident(self, fields: dict, actor: str) -> dict:
+    def create_incident(self, fields: dict, actor: str, origin: str = "manual", details: dict | None = None) -> dict:
         with self._connect() as conn:
             incident_id = conn.execute(
                 "INSERT INTO incidents (event_type, custom_type, municipality, description, estimated_zone,"
-                " origin, created_by) VALUES (%(event_type)s, %(custom_type)s, %(municipality)s, %(description)s, "
-                + _POINT + ", 'manual', %(actor)s) RETURNING id", {**fields, "actor": actor},
+                " estimated_radius_m, origin, created_by) VALUES (%(event_type)s, %(custom_type)s, %(municipality)s,"
+                " %(description)s, " + _POINT + ", %(radius_m)s, %(origin)s, %(actor)s) RETURNING id",
+                {"radius_m": _default_radius(fields), **fields, "origin": origin, "actor": actor},
             ).fetchone()["id"]
-            self._log(conn, actor, "incident.created", "incident", incident_id)
+            self._log(conn, actor, "incident.created", "incident", incident_id, details=details)
             return conn.execute(_INCIDENT_SELECT + " WHERE id = %s", (incident_id,)).fetchone()
+
+    def relocate_incident(self, incident_id: int, lat: float | None, lon: float | None, radius_m: float | None,
+                          actor: str, municipality: str | None = None) -> None:
+        with self._connect() as conn:
+            current = conn.execute(_INCIDENT_SELECT + " WHERE id = %s FOR UPDATE", (incident_id,)).fetchone()
+            details = _relocation(current, lat, lon, radius_m, municipality)
+            if not details:
+                return
+            conn.execute("UPDATE incidents SET estimated_zone = " + _POINT + ", estimated_radius_m = %(radius_m)s,"
+                         " municipality = %(municipality)s WHERE id = %(id)s",
+                         {"lat": lat, "lon": lon, "radius_m": radius_m, "id": incident_id,
+                          "municipality": municipality or current["municipality"]})
+            self._log(conn, actor, "incident.relocated", "incident", incident_id, details=details)
+
+    def save_extraction(self, call_id: int, extraction: dict, bearing: float | None) -> None:
+        with self._connect() as conn:
+            conn.execute("UPDATE calls SET extraction = %s, observed_bearing = %s WHERE id = %s",
+                         (Jsonb(extraction), bearing, call_id))
+
+    def set_call_incident(self, call_id: int, incident_id: int | None, grouping_reason: str, actor: str,
+                          action: str, reason: str | None = None, details: dict | None = None,
+                          only_if_ungrouped: bool = False) -> dict | None:
+        with self._connect() as conn:  # the change and its audit_log row in one transaction
+            # The condition sits in the UPDATE so two requests for the same call cannot both group it
+            updated = conn.execute(
+                "UPDATE calls SET incident_id = %(incident)s, grouping_reason = %(why)s"
+                " WHERE id = %(id)s AND (NOT %(only)s OR incident_id IS NULL) RETURNING id",
+                {"incident": incident_id, "why": grouping_reason, "id": call_id, "only": only_if_ungrouped},
+            ).fetchone()
+            if updated is None:
+                if conn.execute("SELECT 1 FROM calls WHERE id = %s", (call_id,)).fetchone() is None:
+                    return None
+                raise Conflict("call_already_grouped")
+            self._log(conn, actor, action, "call", call_id, reason, details)
+            return conn.execute(_CALL_SELECT + " WHERE id = %s", (call_id,)).fetchone()
 
     def verify_incident(self, incident_id: int, status: str, source: str | None, actor: str,
                         reason: str | None) -> dict | None:

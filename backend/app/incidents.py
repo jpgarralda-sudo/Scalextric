@@ -33,6 +33,7 @@ class Incident(BaseModel):
     description: str | None
     lat: float | None  # null: not located yet (only AI incidents, part C)
     lon: float | None
+    radius_m: float | None = None  # 0: an exact point; above 0: an estimated zone (AI incidents); null: not located
     origin: Literal["manual", "ai"]
     created_by: str | None
     created_at: datetime

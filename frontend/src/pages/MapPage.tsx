@@ -87,13 +87,14 @@ export function MapPage() {
           <p className="map-summary">
             {municipalities.length} municipios del Jiloca. En amarillo, las bases (posición aproximada). Los
             incidentes llevan el icono de su tipo: borde discontinuo si están sin comprobar, continuo si están
-            confirmados. Los teléfonos son las llamadas de las últimas 24 horas, en la posición de quien llama (con un número si
+            confirmados. Los propuestos por IA tienen una posición estimada a partir de las llamadas; si es una zona, se
+            dibuja con un círculo discontinuo. Los teléfonos son las llamadas de las últimas 24 horas, en la posición de quien llama (con un número si
             varias llegan del mismo punto). Pasa el ratón o toca un punto para ver su nombre.
           </p>
         </div>
         <div className="map-side">
           <IncidentPanel selectedId={selectedId} onSelect={select} onNew={() => setPlacing(true)} placing={placing} />
-          <CallPanel selectedId={callId} onSelect={selectCall} />
+          <CallPanel incidents={incidents} selectedId={callId} onSelect={selectCall} />
         </div>
       </div>
       {point && <IncidentForm point={point} onDone={done} />}

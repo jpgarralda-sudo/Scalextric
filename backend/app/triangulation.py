@@ -79,6 +79,17 @@ def _crossing(p1, d1, p2, d2):
     return (p1[0] + t * d1[0], p1[1] + t * d1[1])
 
 
+def sight_offset_m(sighting: Sighting, lat: float, lon: float) -> float:
+    """How far a point is from the sighting's line of sight, in metres.
+
+    Ahead of the caller: the perpendicular distance to the line. Behind: the distance to the caller.
+    """
+    plane = _Plane(sighting.lat, sighting.lon)
+    x, y = plane.to_xy(lat, lon)
+    dx, dy = _direction(sighting.bearing)
+    return abs(x * dy - y * dx) if x * dx + y * dy > 0 else math.hypot(x, y)
+
+
 def locate_fire(sightings: list[Sighting]) -> FireLocation:
     if not sightings:
         raise ValueError("at least one sighting is needed")
