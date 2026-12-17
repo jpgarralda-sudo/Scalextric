@@ -7,7 +7,7 @@ import csv
 import json
 import os
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 
@@ -34,6 +34,9 @@ def _changed(current: dict, changes: dict) -> dict:
     """Only the fields whose value is really different: those are what audit_log keeps."""
     return {k: v for k, v in changes.items() if current[k] != v}
 
+
+# Calls this recent are on the map; older ones stay in the history (nothing is deleted)
+RECENT = timedelta(hours=24)
 
 # A vehicle on an emergency cannot be retired
 BUSY_STATUSES = ("en_route", "on_scene", "returning")
@@ -349,8 +352,10 @@ class CsvSource:
         self._recount()
         return saved
 
-    def list_calls(self) -> list[dict]:
-        return [dict(c) for c in sorted(self._calls, key=lambda c: (c["received_at"], c["id"]), reverse=True)]
+    def list_calls(self, include_history: bool = False) -> list[dict]:
+        since = datetime.now(timezone.utc) - RECENT
+        return [dict(c) for c in sorted(self._calls, key=lambda c: (c["received_at"], c["id"]), reverse=True)
+                if include_history or c["received_at"] >= since]
 
     def create_call(self, fields: dict, actor: str) -> dict:
         if any(c["code"] == fields["code"] for c in self._calls):
@@ -714,9 +719,12 @@ class DbSource:
         except psycopg.errors.UniqueViolation as error:
             raise Conflict(_taken(error)) from error
 
-    def list_calls(self) -> list[dict]:
+    def list_calls(self, include_history: bool = False) -> list[dict]:
         with self._connect() as conn:
-            return conn.execute(_CALL_SELECT + " ORDER BY received_at DESC, id DESC").fetchall()
+            return conn.execute(
+                _CALL_SELECT + " WHERE %(all)s OR received_at >= now() - %(recent)s"
+                " ORDER BY received_at DESC, id DESC", {"all": include_history, "recent": RECENT}
+            ).fetchall()
 
     def create_call(self, fields: dict, actor: str) -> dict:
         try:

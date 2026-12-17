@@ -1,6 +1,6 @@
 """Calls API (T26): receive and list. In memory only, never the shared database."""
 
-from datetime import datetime, time
+from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -84,3 +84,24 @@ def test_each_received_call_goes_to_audit_log(client, source):
     call_id = client.post("/api/calls", json=C01).json()["id"]
     assert [(e["actor"], e["action"], e["entity_type"], e["entity_id"]) for e in source.audit
             if e["action"] == "call.received"] == [(TEST_USER, "call.received", "call", call_id)]
+
+
+def _add_old_call(client, source, code, age):
+    """A call received `age` ago: created through the API, then its time moved back in memory."""
+    call_id = client.post("/api/calls", json={**C01, "code": code}).json()["id"]
+    next(c for c in source._calls if c["id"] == call_id)["received_at"] = datetime.now(timezone.utc) - age
+
+
+def test_list_hides_calls_older_than_24_hours(client, source):
+    _add_old_call(client, source, "OLD", timedelta(hours=25))
+    client.post("/api/calls", json={**C01, "code": "NEW", "time": None})
+
+    assert [c["code"] for c in client.get("/api/calls").json()] == ["NEW"]
+    assert [c["code"] for c in client.get("/api/calls?include_history=true").json()] == ["NEW", "OLD"]
+
+
+def test_call_exactly_24_hours_old_is_still_recent(client, source):
+    _add_old_call(client, source, "EDGE", timedelta(hours=24) - timedelta(seconds=2))
+    _add_old_call(client, source, "PAST", timedelta(hours=24, seconds=1))
+
+    assert [c["code"] for c in client.get("/api/calls").json()] == ["EDGE"]

@@ -44,8 +44,9 @@ def _in_madrid(call: dict) -> dict:
 
 
 @router.get("", response_model=list[Call])
-def list_calls(source=Depends(get_source)):
-    return [_in_madrid(c) for c in source.list_calls()]
+def list_calls(include_history: bool = False, source=Depends(get_source)):
+    """The last 24 hours (what the map shows), or every call with include_history."""
+    return [_in_madrid(c) for c in source.list_calls(include_history)]
 
 
 @router.post("", response_model=Call, status_code=201)
