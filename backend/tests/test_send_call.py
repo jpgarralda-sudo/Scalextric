@@ -51,3 +51,60 @@ def test_replay_keeps_spacing_divided_by_speed_and_unique_codes():
     first = plan[0][1]
     assert first["code"] == "C01-1712-183000" and "time" not in first  # the server stamps the arrival time
     assert len({body["code"] for _, body in plan}) == 20
+
+
+# --- Anonymous calls: written through the data source, author "simulador", no login ---
+
+from app import send_call  # noqa: E402
+from app.data_source import CsvSource  # noqa: E402
+
+
+@pytest.fixture
+def source():
+    return CsvSource()
+
+
+def run(source, *args) -> int:
+    return send_call.main(list(args), source=source)
+
+
+def test_one_call_is_stored_with_simulator_as_author(source, capsys):
+    assert run(source, "una", "Veo humo detrás de la ermita", "--lugar", "Ermita de Santa Bárbara",
+               "--municipio", "Báguena", "--codigo", "L-1") == 0
+    call = source.list_calls()[0]
+    assert (call["code"], call["caller_lat"], call["caller_lon"]) == ("L-1", 41.029724, -1.38031)
+    entry = source.list_audit()[0]
+    assert (entry["action"], entry["actor"]) == ("call.received", "simulador")
+    assert "Enviada L-1" in capsys.readouterr().out
+
+
+def test_unlocated_call_is_stored(source):
+    assert run(source, "una", "Huele a humo", "--codigo", "L-2") == 0
+    assert source.list_calls()[0]["caller_lat"] is None
+
+
+def test_repeated_code_is_an_error(source, capsys):
+    run(source, "una", "Primera", "--codigo", "L-3")
+    assert run(source, "una", "Segunda", "--codigo", "L-3") == 1
+    assert "Ya existe una llamada con el código L-3" in capsys.readouterr().err
+    assert len(source.list_calls()) == 1
+
+
+def test_blank_text_is_rejected_like_the_api(source, capsys):
+    assert run(source, "una", "   ", "--codigo", "L-4") == 1
+    assert "text" in capsys.readouterr().err
+    assert source.list_calls() == []
+
+
+def test_replay_sends_the_twenty_calls_as_simulator(source, monkeypatch):
+    monkeypatch.setattr(send_call.time, "sleep", lambda seconds: None)
+    assert run(source, "guion", "--velocidad", "10") == 0
+    assert len(source.list_calls()) == 20
+    assert {e["actor"] for e in source.list_audit()} == {"simulador"}
+
+
+def test_in_memory_csv_source_is_refused(monkeypatch, capsys):
+    monkeypatch.setenv("DATA_SOURCE", "csv")
+    send_call.get_source.cache_clear()  # the source is cached per process
+    assert send_call.main(["una", "Humo", "--codigo", "L-5"]) == 1
+    assert "DATA_SOURCE=db" in capsys.readouterr().err
