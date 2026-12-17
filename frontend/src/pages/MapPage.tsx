@@ -15,7 +15,7 @@ const SECTIONS: Section[] = [
 ]
 
 export function MapPage() {
-  const { municipalities, error } = useReference()
+  const { error } = useReference()
   const incidents = useIncidents()
   const calls = useCalls()
   const [selectedCallId, setSelectedCallId] = useState<number | null>(null)
@@ -87,12 +87,6 @@ export function MapPage() {
           <IncidentPanel selectedId={selectedId} onSelect={select} onNew={() => setPlacing(true)} placing={placing} />
         </div>
       </div>
-      <p className="map-summary">
-        {municipalities.length} municipios del Jiloca. En amarillo, las bases (posición aproximada). Los
-        incidentes llevan el icono de su tipo: borde discontinuo si están sin comprobar, continuo si están
-        confirmados. Los teléfonos son las llamadas de las últimas 24 horas, en la posición de quien llama (con un número si
-        varias llegan del mismo punto). Pasa el ratón o toca un punto para ver su nombre.
-      </p>
       <CallPanel selectedId={callId} onSelect={selectCall} />
       {point && <IncidentForm point={point} onDone={done} />}
       <SectionList sections={SECTIONS} />

@@ -185,8 +185,6 @@ main:has(.map) { max-width: 1100px; }
   border-radius: 10px;
 }
 
-.map-summary { margin: 0.6rem 0 1.5rem; color: var(--color-muted); }
-
 /* Vehicle list: text always states the state, color only reinforces it */
 main:has(.fleet) { max-width: 900px; }
 .fleet { margin-bottom: 2rem; }
@@ -475,7 +473,7 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: r
 /* Calls: a small phone dot, unlike the incident markers; the number says how many share the point */
 /* The panel is taken out of the flow so the map alone sets the row height; a long list scrolls inside it */
 .map-side { position: relative; }
-.map-layout ~ .calls { margin-bottom: 1.5rem; }
+.map-layout ~ .calls { margin: 1rem 0 1.5rem; }
 .map-side .incidents { position: absolute; inset: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .map-side .incidents > * { flex-shrink: 0; }
 .map-side .incidents-list { flex: 1 0 8rem; height: 8rem; max-height: none; align-content: start; }
