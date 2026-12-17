@@ -23,3 +23,12 @@ Cada fila o elemento lleva su propia fuente (`source`) y la fecha de consulta (`
 - **Carreteras**: tramos de clase «Carretera convencional» o «Autopista libre / autovía», en servicio, de un vial con matrícula (A-23, N-234, TE-V-1521...). `road_type` sale de la clase o del titular con más longitud en la provincia, sin contar los tramos compartidos con otra carretera.
 - Quedan fuera de `roads.geojson`: unos 80 km de tramos sin nombre ni titular («Desconocido»), los caminos y la vía verde con clase de carretera, los tramos fuera de servicio o en construcción, y el vial europeo «Red TEN-T», que duplica la A-23. `name` solo tiene valor cuando la fuente da un nombre (A-23 «Autovía Mudéjar», N-211A); en las demás es `null`.
 - Geometría simplificada con una tolerancia de unos 2 m y 6 decimales: 178 KB (599 KB sin simplificar).
+
+## Material y mantenimiento (`equipment.csv`, `maintenance.csv`)
+
+Datos **inventados** para la simulación (tarea T10): no salen de ninguna fuente real.
+
+- `equipment.csv`: 14 materiales repartidos entre las 3 bases de `bases.csv`. Tipos, cantidades, mínimos y fechas de revisión son ficticios.
+- `maintenance.csv`: 10 partes de los vehículos de `vehicles.csv`, buscados por indicativo. Averías, fechas de ITV y notas son ficticias. A propósito, SIM-CA-BFP tiene una avería abierta y SIM-TE-VIR la ITV caducada, para que la simulación tenga vehículos bloqueados.
+- Los campos vacíos se guardan como NULL. Las fechas de apertura y cierre se guardan a las 00:00, hora de Madrid.
+- Se cargan con `backend/load_inventory.py`, que solo inserta lo que falta.
