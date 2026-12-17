@@ -47,6 +47,15 @@ export type Municipality = {
   lon: number
 }
 
+// GET /api/localities: villages that belong to a municipality
+export type Locality = {
+  ine_code: string
+  name: string
+  municipality: string
+  lat: number
+  lon: number
+}
+
 // Mirrors the `assignments` table. The table points to an incident; until
 // incidents exist (T30) the destination is a municipality
 export type Assignment = {

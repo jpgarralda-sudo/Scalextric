@@ -39,6 +39,16 @@ Entrada: ninguna.
 [{ "ine_code": "44050", "name": "Calamocha", "lat": 40.913903, "lon": -1.295167 }]
 ```
 
+### GET /api/localities
+
+Entrada: ninguna. Pedanías (entidades de población que dependen de un municipio): las filas `locality` del nomenclátor. No incluye los municipios, los parajes ni las ermitas.
+
+```json
+[{ "ine_code": "44050000200", "name": "Collados", "municipality": "Calamocha", "lat": 40.990131, "lon": -1.164215 }]
+```
+
+`municipality` es el nombre del municipio del que depende.
+
 ### GET /api/bases
 
 ```json
