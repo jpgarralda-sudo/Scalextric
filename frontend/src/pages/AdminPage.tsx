@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router'
 import { ResourceAdmin, type Column, type Toggle } from '../components/ResourceAdmin'
 import {
@@ -14,6 +14,7 @@ import {
   listAdminVehicles,
   listMaintenance,
   listAudit,
+  seedCalls,
   listUsers,
   setPassword,
   updateBase,
@@ -23,6 +24,7 @@ import {
   updateUser,
   updateVehicle,
 } from '../data/admin'
+import { loadCalls } from '../data/calls'
 import { loadReference, useReference } from '../data/reference'
 import { useSession } from '../data/session'
 import { loadVehicles, useVehicles } from '../data/vehicles'
@@ -222,6 +224,56 @@ function UserForm({ user, isSelf, onSaved }: { user: AdminUser | null; isSelf: b
   )
 }
 
+// Loads the scripted test calls; asks first, with an optional reason like every admin action
+function TestCalls({ onChanged }: { onChanged: () => void }) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function confirm(event: FormEvent<HTMLFormElement>) {
+    const button = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null
+    if (button?.value !== 'confirm') return // method="dialog" closes it either way
+    const reason = reasonOf(new FormData(event.currentTarget))
+    event.currentTarget.reset()
+    setBusy(true)
+    setError(null)
+    setDone(null)
+    try {
+      const { count } = await seedCalls(reason)
+      setDone(`Se han cargado ${count} llamadas.`)
+      loadCalls()
+      onChanged()
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="admin-section" aria-labelledby="calls-seed-title">
+      <h2 id="calls-seed-title">Llamadas de prueba</h2>
+      <p>Carga las 20 llamadas ficticias del guion, con la última a la hora actual.</p>
+      <button type="button" disabled={busy} onClick={() => dialogRef.current?.showModal()}>
+        Cargar llamadas de prueba
+      </button>
+      <Feedback error={error} done={done} />
+      <dialog ref={dialogRef} aria-labelledby="calls-seed-confirm">
+        <form method="dialog" onSubmit={confirm}>
+          <h1 id="calls-seed-confirm">¿Cargar las 20 llamadas de prueba?</h1>
+          <label htmlFor="calls-seed-reason">Motivo (opcional, queda en el registro)</label>
+          <input id="calls-seed-reason" name="reason" maxLength={500} autoComplete="off" autoFocus />
+          <div className="row-actions">
+            <button value="cancel" formNoValidate>Cancelar</button>
+            <button value="confirm">Cargar</button>
+          </div>
+        </form>
+      </dialog>
+    </section>
+  )
+}
+
 function AuditLog({ users, version }: { users: AdminUser[]; version: number }) {
   const [actor, setActor] = useState('')
   const [rows, setRows] = useState<AuditEntry[]>([])
@@ -317,6 +369,7 @@ export function AdminPage() {
         <a href="#vehicles-title">Vehículos</a> · <a href="#personnel-title">Personal</a> ·{' '}
         <a href="#equipment-title">Material</a> ·{' '}
         <a href="#maintenance-title">Mantenimiento</a> ·{' '}
+        <a href="#calls-seed-title">Llamadas de prueba</a> ·{' '}
         <a href="#audit-title">Registro</a>
       </div>
 
@@ -506,6 +559,8 @@ export function AdminPage() {
         update={updateMaintenance}
         onChanged={refreshAll}
       />
+
+      <TestCalls onChanged={refreshAll} />
 
       <AuditLog users={users} version={version} />
     </div>

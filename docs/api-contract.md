@@ -156,9 +156,26 @@ Salida (201):
   "observed_bearing": null, "extraction": null, "incident_id": null, "grouping_reason": null }
 ```
 
+Implementado (T26). El autor es el usuario de la sesión. 409 `call_code_taken` si el código ya existe.
+
 ### GET /api/calls
 
-Salida: lista de llamadas con el formato anterior, de la más reciente a la más antigua.
+Salida: las llamadas de las últimas 24 horas (las que se ven en el mapa), de la más reciente a la más
+antigua. `?include_history=true` devuelve todas: nada se borra.
+
+### POST /api/admin/calls/seed
+
+Solo administradores. Carga las 20 llamadas de `data/calls.json` de una vez (todas o ninguna),
+conservando la separación entre ellas y con la última a la hora actual.
+
+```json
+{ "reason": "Prueba del turno de tarde" }
+```
+
+Salida (201): `{ "count": 20 }`. Los códigos llevan el día y el minuto de la carga, por ejemplo
+`C01-1712-1830`: **el código del guion es siempre lo que va antes del primer `-`** (lo que espera
+`app.evaluation`). 409 `seed_already_loaded` si ya se cargaron en ese minuto. En `audit_log`: un
+`call.received` por llamada y un `calls.seeded` con `{"count": 20}`.
 
 ### PUT /api/calls/{id}/incident
 
