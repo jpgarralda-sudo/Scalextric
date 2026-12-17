@@ -88,6 +88,23 @@ def _status_details(old: str, new: str, municipality_code: str | None) -> dict:
     return details
 
 
+def _check_verification(incident: dict, status: str) -> None:
+    """A closed incident keeps its verification, and asking for the current status changes nothing."""
+    if incident["closed_at"] is not None:
+        raise Conflict("incident_closed")
+    if incident["verification_status"] == status:
+        raise Conflict("same_status")
+
+
+def _verification_fields(status: str, source: str | None, actor: str, now: datetime) -> dict:
+    """What an incident stores after a verification change; the history stays in audit_log."""
+    if status == "unverified":
+        return {"verification_status": status, "verification_source": None, "verified_by": None,
+                "verified_at": None}
+    return {"verification_status": status, "verification_source": source if status == "confirmed" else None,
+            "verified_by": actor, "verified_at": now}
+
+
 def _read_csv(path: Path) -> list[dict]:
     with open(path, encoding="utf-8-sig", newline="") as f:
         return list(csv.DictReader(f))
@@ -136,6 +153,7 @@ class CsvSource:
         }
         self._equipment: dict[int, dict] = {}  # no CSV: it starts empty, like the database
         self._maintenance: dict[int, dict] = {}  # same
+        self._incidents: dict[int, dict] = {}  # same
         self._recount()
 
     def _recount(self) -> None:
@@ -397,6 +415,50 @@ class CsvSource:
         vehicle["status"] = status
         self.log(actor, "vehicle.status_changed", "vehicle", vehicle_id, reason, details)
         return dict(vehicle)
+
+    def list_incidents(self, include_closed: bool = False) -> list[dict]:
+        return [dict(i) for i in sorted(self._incidents.values(), key=lambda i: i["id"], reverse=True)
+                if include_closed or i["closed_at"] is None]
+
+    def create_incident(self, fields: dict, actor: str) -> dict:
+        incident = {**fields, "id": len(self._incidents) + 1, "origin": "manual", "created_by": actor,
+                    "created_at": datetime.now(timezone.utc), "verification_status": "unverified",
+                    "verification_source": None, "verified_by": None, "verified_at": None,
+                    "closed_at": None, "closed_by": None, "closure_reason": None}
+        self._incidents[incident["id"]] = incident
+        self.log(actor, "incident.created", "incident", incident["id"])
+        return dict(incident)
+
+    def verify_incident(self, incident_id: int, status: str, source: str | None, actor: str,
+                        reason: str | None) -> dict | None:
+        incident = self._incidents.get(incident_id)
+        if incident is None:
+            return None
+        _check_verification(incident, status)
+        details = {"from": incident["verification_status"], "to": status, "source": source}
+        incident.update(_verification_fields(status, source, actor, datetime.now(timezone.utc)))
+        self.log(actor, "incident.verified", "incident", incident_id, reason, details)
+        return dict(incident)
+
+    def close_incident(self, incident_id: int, actor: str, reason: str) -> dict | None:
+        incident = self._incidents.get(incident_id)
+        if incident is None:
+            return None
+        if incident["closed_at"] is not None:
+            raise Conflict("incident_closed")
+        incident.update(closed_at=datetime.now(timezone.utc), closed_by=actor, closure_reason=reason)
+        self.log(actor, "incident.closed", "incident", incident_id, reason)
+        return dict(incident)
+
+    def reopen_incident(self, incident_id: int, actor: str, reason: str) -> dict | None:
+        incident = self._incidents.get(incident_id)
+        if incident is None:
+            return None
+        if incident["closed_at"] is None:
+            raise Conflict("incident_open")
+        incident.update(closed_at=None, closed_by=None, closure_reason=None)
+        self.log(actor, "incident.reopened", "incident", incident_id, reason)
+        return dict(incident)
 
 
 _LAT_LON = (
