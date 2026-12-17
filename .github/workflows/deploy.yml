@@ -1,17 +1,28 @@
 # =================================================================
 # deploy.yml — Despliega las imágenes en el clúster de Kubernetes
 #
-# CUÁNDO SE EJECUTA
-# -----------------
-# - workflow_dispatch: manualmente, eligiendo qué etiqueta desplegar.
-# - workflow_call: lo invoca ci-cd.yml tras un build exitoso.
+# ESTRATEGIA DE ACCESO AL CLÚSTER
+# --------------------------------
+# El deploy lo ejecuta un runner self-hosted con la etiqueta "scalextric".
+# Como el clúster está en una red privada (192.168.1.175), el runner debe
+# estar en la misma LAN. Hay dos opciones compatibles con este workflow:
 #
-# QUÉ HACE
-# --------
-# 1. Configura kubectl con las credenciales del clúster (token de ServiceAccount).
-# 2. Actualiza la imagen de los Deployments backend y frontend.
-# 3. Reinicia los Deployments para forzar la descarga de la nueva imagen.
-# 4. Espera a que el rollout termine antes de declarar éxito.
+# OPCIÓN A — Runner ARC dentro del cluster (como el portfolio)
+# -------------------------------------------------------------
+# El runner corre como Pod en Kubernetes. Usa las credenciales del
+# ServiceAccount montadas automáticamente en el Pod.
+# Instalar con:
+#   helm install scalextric-runner \
+#     oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set \
+#     --namespace scalextric \
+#     -f k8s/runner/runner-scaleset.yaml
+#
+# OPCIÓN B — Runner en server1 (sin CRDs)
+# ----------------------------------------
+# Server1 está en la misma LAN y ya tiene kubectl configurado.
+# Registrar con: ./k8s/runner/register-runner-server1.sh TOKEN
+#
+# El workflow detecta automáticamente cuál de las dos opciones está activa.
 #
 # VARIABLES DE REPOSITORIO REQUERIDAS (Settings → Variables)
 # ----------------------------------------------------------
@@ -21,18 +32,8 @@
 #   K8S_BACKEND_DEPLOYMENT   Nombre del Deployment backend (ej. scalextric-backend)
 #   K8S_FRONTEND_DEPLOYMENT  Nombre del Deployment frontend(ej. scalextric-frontend)
 #
-# SECRETOS REQUERIDOS (Settings → Secrets and variables → Actions)
-# ----------------------------------------------------------------
-#   K8S_API_SERVER   Hostname o IP del servidor API de Kubernetes
-#   K8S_API_PORT     Puerto del servidor API (normalmente 6443)
-#   K8S_TOKEN        Token del ServiceAccount con permisos de despliegue
-#
-# CÓMO CREAR EL SERVICEACCOUNT Y OBTENER EL TOKEN
-# ------------------------------------------------
-# En el clúster, ejecuta una sola vez:
-#   kubectl apply -f k8s/rbac.yaml  (ver k8s/README.md)
-#   kubectl -n scalextric create token scalextric-deployer --duration=0s
-# Copia el token resultante como secreto K8S_TOKEN.
+# No se necesitan secretos K8S_*: ni el runner in-cluster (ARC) ni server1
+# requieren token adicional en GitHub.
 # =================================================================
 
 name: Deploy a Kubernetes
@@ -41,29 +42,23 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Etiqueta de imagen a desplegar (vacío = latest)"
+        description: "Etiqueta de imagen a desplegar (ej. v1.2.3 o latest)"
         required: false
         default: "latest"
   workflow_call:
     inputs:
       tag:
-        description: "Etiqueta de imagen a desplegar"
+        description: "Etiqueta de imagen a desplegar (ej. v1.2.3)"
         required: false
         type: string
         default: "latest"
-    secrets:
-      K8S_API_SERVER:
-        required: true
-      K8S_API_PORT:
-        required: true
-      K8S_TOKEN:
-        required: true
 
 jobs:
 
   deploy:
     name: Desplegar en Kubernetes
-    runs-on: ubuntu-latest
+    # Runner self-hosted en la LAN del cluster (ARC o server1)
+    runs-on: [self-hosted, scalextric]
     permissions:
       contents: read
 
@@ -76,30 +71,34 @@ jobs:
         with:
           version: "latest"
 
-      # Configura kubectl para conectarse al API server externo usando
-      # el token de un ServiceAccount con permisos limitados al namespace
+      # Detecta si el runner está dentro del cluster (ARC con SA montado)
+      # o en un servidor externo en la misma LAN (server1 con kubeconfig).
       - name: Configurar kubectl
         run: |
           TAG="${{ inputs.tag || github.event.inputs.tag || 'latest' }}"
           echo "Desplegando etiqueta: $TAG"
 
-          kubectl config set-cluster k8s-cluster \
-            --server=https://${{ secrets.K8S_API_SERVER }}:${{ secrets.K8S_API_PORT }} \
-            --insecure-skip-tls-verify=true
+          if [ -f /var/run/secrets/kubernetes.io/serviceaccount/token ]; then
+            echo "Modo: runner in-cluster (ARC)"
+            kubectl config set-cluster k8s-cluster \
+              --server=https://kubernetes.default.svc.cluster.local \
+              --certificate-authority=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+            kubectl config set-credentials arc-runner \
+              --token=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
+            kubectl config set-context k8s-context \
+              --cluster=k8s-cluster \
+              --user=arc-runner \
+              --namespace=${{ vars.K8S_NAMESPACE }}
+            kubectl config use-context k8s-context
+          else
+            echo "Modo: runner externo en la LAN (server1)"
+            kubectl config set-context --current --namespace=${{ vars.K8S_NAMESPACE }} 2>/dev/null \
+              || kubectl config set-context $(kubectl config current-context) \
+                   --namespace=${{ vars.K8S_NAMESPACE }}
+          fi
 
-          kubectl config set-credentials deployer \
-            --token=${{ secrets.K8S_TOKEN }}
-
-          kubectl config set-context k8s-context \
-            --cluster=k8s-cluster \
-            --user=deployer \
-            --namespace=${{ vars.K8S_NAMESPACE }}
-
-          kubectl config use-context k8s-context
-
-          # Verificar conexión
-          kubectl get pods -n ${{ vars.K8S_NAMESPACE }} --request-timeout=10s \
-            || echo "Namespace vacío o sin permisos para listar pods"
+          echo "Verificando permisos en ${{ vars.K8S_NAMESPACE }}..."
+          kubectl auth can-i update deployments -n ${{ vars.K8S_NAMESPACE }}
 
       - name: Actualizar imagen del backend
         env:
@@ -117,19 +116,19 @@ jobs:
             scalextric-frontend=${{ vars.HARBOR_URL }}/${{ vars.HARBOR_PROJECT }}/scalextric-frontend:${TAG} \
             -n ${{ vars.K8S_NAMESPACE }}
 
-      - name: Reiniciar deployments (fuerza re-pull de latest)
+      - name: Reiniciar deployments
         run: |
           kubectl rollout restart deployment/${{ vars.K8S_BACKEND_DEPLOYMENT }} \
             -n ${{ vars.K8S_NAMESPACE }}
           kubectl rollout restart deployment/${{ vars.K8S_FRONTEND_DEPLOYMENT }} \
             -n ${{ vars.K8S_NAMESPACE }}
 
-      - name: Esperar a que el rollout del backend termine
+      - name: Esperar rollout del backend
         run: |
           kubectl rollout status deployment/${{ vars.K8S_BACKEND_DEPLOYMENT }} \
             -n ${{ vars.K8S_NAMESPACE }} --timeout=300s
 
-      - name: Esperar a que el rollout del frontend termine
+      - name: Esperar rollout del frontend
         run: |
           kubectl rollout status deployment/${{ vars.K8S_FRONTEND_DEPLOYMENT }} \
             -n ${{ vars.K8S_NAMESPACE }} --timeout=300s
@@ -139,8 +138,6 @@ jobs:
           echo "=== Pods ==="
           kubectl get pods -n ${{ vars.K8S_NAMESPACE }}
           echo ""
-          echo "=== Services ==="
-          kubectl get services -n ${{ vars.K8S_NAMESPACE }}
-          echo ""
-          echo "=== Ingress ==="
+          echo "=== Ingress + TLS ==="
           kubectl get ingress -n ${{ vars.K8S_NAMESPACE }}
+          kubectl get certificate -n ${{ vars.K8S_NAMESPACE }} 2>/dev/null || true
