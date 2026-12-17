@@ -88,6 +88,18 @@ def _status_details(old: str, new: str, municipality_code: str | None) -> dict:
     return details
 
 
+def _available_after(item: dict, quantity: int) -> int:
+    """Units left in the store after a movement; shared by both sources."""
+    if item["retired_at"] is not None:
+        raise Conflict("equipment_retired")
+    available = item["available_quantity"] + quantity
+    if available < 0:
+        raise Conflict("insufficient_stock")
+    if available > item["total_quantity"]:
+        raise Conflict("exceeds_total")
+    return available
+
+
 def _read_csv(path: Path) -> list[dict]:
     with open(path, encoding="utf-8-sig", newline="") as f:
         return list(csv.DictReader(f))
@@ -379,6 +391,16 @@ class CsvSource:
             raise Conflict("equipment_in_use")
         item["available_quantity"] = changes.get("total_quantity", item["total_quantity"]) - out
         return self._with_minimum(self._apply("equipment", item, changes, actor, reason=reason))
+
+    def move_equipment(self, item_id: int, quantity: int, actor: str, reason: str | None = None) -> dict | None:
+        item = self._equipment.get(item_id)
+        if item is None:
+            return None
+        before = item["available_quantity"]
+        item["available_quantity"] = _available_after(item, quantity)
+        self.log(actor, "equipment.movement", "equipment", item_id, reason=reason,
+                 details={"quantity": quantity, "from": before, "to": item["available_quantity"]})
+        return self._with_minimum(item)
 
     def set_vehicle_status(self, vehicle_id: int, status: str, actor: str, reason: str | None = None,
                            municipality_code: str | None = None) -> dict | None:
@@ -684,6 +706,18 @@ class DbSource:
             available = [] if "total_quantity" not in changes else [
                 sql.SQL("available_quantity = {}").format(sql.Literal(changes["total_quantity"] - out))]
             self._apply(conn, "equipment", "equipment", item, changes, actor, available, reason=reason)
+            return conn.execute(_EQUIPMENT_SELECT + " WHERE id = %s", (item_id,)).fetchone()
+
+    def move_equipment(self, item_id: int, quantity: int, actor: str, reason: str | None = None) -> dict | None:
+        with self._connect() as conn:
+            # The row stays locked so two movements cannot spend the same units
+            item = conn.execute(_EQUIPMENT_SELECT + " WHERE id = %s FOR UPDATE", (item_id,)).fetchone()
+            if item is None:
+                return None
+            available = _available_after(item, quantity)
+            conn.execute("UPDATE equipment SET available_quantity = %s WHERE id = %s", (available, item_id))
+            self._log(conn, actor, "equipment.movement", "equipment", item_id, reason=reason,
+                      details={"quantity": quantity, "from": item["available_quantity"], "to": available})
             return conn.execute(_EQUIPMENT_SELECT + " WHERE id = %s", (item_id,)).fetchone()
 
     @staticmethod

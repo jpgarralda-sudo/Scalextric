@@ -51,6 +51,7 @@ const ACTIONS: Record<string, string> = {
   'personnel.restored': 'Personal recuperado',
   'equipment.created': 'Alta de material',
   'equipment.updated': 'Edición de material',
+  'equipment.movement': 'Movimiento de material',
   'equipment.retired': 'Material retirado',
   'equipment.restored': 'Material recuperado',
   'maintenance.created': 'Alta de parte',

@@ -105,10 +105,21 @@ Salida: la persona actualizada. `vehicle_id: null` la desasigna.
 Entrada (negativo es salida, positivo es entrada):
 
 ```json
-{ "quantity": -3, "actor": "OP-01", "reason": "Salida a incendio" }
+{ "quantity": -3, "reason": "Salida a incendio" }
 ```
 
-Salida: el material actualizado, con `below_minimum`.
+Salida: el material actualizado, con `below_minimum` (verdadero si lo disponible es menor que el mínimo).
+
+El autor es el usuario de la sesión. Un movimiento cambia solo `available_quantity`: una entrada es
+material que vuelve o se repone, sin superar `total_quantity`. Las compras cambian el total y se
+registran en administración. `reason` es opcional y `quantity` no puede ser 0.
+
+| Código | `detail.code` | Cuándo |
+| --- | --- | --- |
+| 404 | `equipment_not_found` | No existe el material |
+| 409 | `insufficient_stock` | La salida pide más de lo disponible |
+| 409 | `exceeds_total` | La entrada supera el total |
+| 409 | `equipment_retired` | El material está retirado |
 
 ### GET /api/vehicles/{id}/maintenance
 
