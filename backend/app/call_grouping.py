@@ -197,3 +197,22 @@ def group_call(source, call_id: int, requested_by: str, client: Anthropic | None
         only_if_ungrouped=True)
     recalculate(source, incident_id)
     return _find(source.list_calls(include_history=True), call_id)
+
+
+def regroup_call(source, call_id: int, incident_id: int | None, reason: str | None, actor: str) -> dict | None:
+    """A person moves a call to another open incident, or out of any (incident_id None)."""
+    call = _find(source.list_calls(include_history=True), call_id)
+    if call is None:
+        return None
+    if incident_id is not None:
+        target = _find(source.list_incidents(include_closed=True), incident_id)
+        if target is None:
+            raise Conflict("incident_not_found")
+        if target["closed_at"] is not None:
+            raise Conflict("incident_closed")
+    previous = call["incident_id"]
+    source.set_call_incident(call_id, incident_id, "Agrupada a mano" + (f": {reason}" if reason else ""), actor,
+                             "call.regrouped", reason, {"from": previous, "to": incident_id})
+    for changed in {previous, incident_id} - {None}:
+        recalculate(source, changed)
+    return _find(source.list_calls(include_history=True), call_id)

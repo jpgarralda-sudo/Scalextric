@@ -202,11 +202,16 @@ En `audit_log`, con autor `ai` y `requested_by` en `details`: `call.grouped`, `i
 
 ### PUT /api/calls/{id}/incident
 
+Implementado: agrupación a mano. El autor es el usuario de la sesión; `reason` es opcional.
+
 ```json
-{ "incident_id": 1, "actor": "OP-01", "reason": "Mismo humo, misma zona" }
+{ "incident_id": 1, "reason": "Mismo humo, misma zona" }
 ```
 
-Salida: la llamada actualizada. `incident_id: null` la separa.
+Salida: la llamada actualizada, con `grouping_reason` «Agrupada a mano: <motivo>». `incident_id: null`
+la deja sin agrupar. Se recalcula la posición del incidente anterior y del nuevo si son de origen IA
+(los creados a mano conservan su punto). 404 `call_not_found` o `incident_not_found`; 409
+`incident_closed`. En `audit_log`: `call.regrouped` con `{"from": 3, "to": 1}`.
 
 ### Incidentes (implementado; diseño en `docs/superpowers/specs/2026-12-17-incidents-design.md`)
 

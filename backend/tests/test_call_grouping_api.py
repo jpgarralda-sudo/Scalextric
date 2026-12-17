@@ -161,3 +161,84 @@ def test_audit_author_is_ai_with_requester(client, source):
     assert grouped["details"] == {"incident_id": call["incident_id"], "requested_by": TEST_USER, "new_incident": True}
     created = next(e for e in source.list_audit() if e["action"] == "incident.created")
     assert created["actor"] == "ai" and created["details"]["requested_by"] == TEST_USER
+
+
+# --- Grouping by hand: PUT /api/calls/{id}/incident ---
+
+MANUAL = {"event_type": "fire", "municipality": "Báguena", "lat": 41.04, "lon": -1.35}
+
+
+def move(client, call_id: int, incident_id: int | None, reason: str | None = None):
+    return client.put(f"/api/calls/{call_id}/incident", json={"incident_id": incident_id, "reason": reason})
+
+
+def test_move_needs_session(client):
+    assert_error(TestClient(app).put("/api/calls/1/incident", json={"incident_id": None}), 401, "not_authenticated")
+
+
+def test_move_call_between_incidents_recalculates_both(client, monkeypatch):
+    first = group(client, receive(client, "C03")).json()
+    monkeypatch.setattr(call_grouping, "choose_incident",
+                        lambda call, extraction, candidates, *a, **k: GroupingChoice(
+                            incident_id=candidates[0].incident_id, reason="Mismo humo."))
+    second = group(client, receive(client, "C14")).json()
+    assert incidents(client)[first["incident_id"]]["radius_m"] == 0
+    monkeypatch.setattr(call_grouping, "choose_incident",
+                        lambda *a, **k: GroupingChoice(incident_id=None, reason="Otro."))
+    other = group(client, receive(client, "C01")).json()
+    moved = move(client, second["id"], other["incident_id"], "Es el mismo que el de Báguena")
+    assert moved.status_code == 200 and moved.json()["incident_id"] == other["incident_id"]
+    after = incidents(client)
+    assert after[first["incident_id"]]["radius_m"] > 0  # one direction left: back to a zone
+    assert after[other["incident_id"]]["radius_m"] == 0  # two crossing directions now
+
+
+def test_ungroup_call(client, source):
+    call = group(client, receive(client, "C01")).json()
+    moved = move(client, call["id"], None).json()
+    assert moved["incident_id"] is None and moved["grouping_reason"] == "Agrupada a mano"
+    incident = incidents(client)[call["incident_id"]]
+    assert incident["lat"] is None and incident["radius_m"] is None  # no calls left: not located
+
+
+def test_move_to_closed_incident_conflicts(client):
+    call = group(client, receive(client, "C01")).json()
+    closed = client.post("/api/incidents", json=MANUAL).json()
+    client.post(f"/api/incidents/{closed['id']}/close", json={"reason": "Falsa alarma"})
+    assert_error(move(client, call["id"], closed["id"]), 409, "incident_closed")
+    assert client.get("/api/calls").json()[0]["incident_id"] == call["incident_id"]
+
+
+def test_move_to_missing_incident_is_404(client):
+    call = group(client, receive(client, "C01")).json()
+    assert_error(move(client, call["id"], 99), 404, "incident_not_found")
+    assert client.get("/api/calls").json()[0]["incident_id"] == call["incident_id"]
+
+
+def test_move_unknown_call_is_404(client):
+    assert_error(move(client, 99, None), 404, "call_not_found")
+
+
+def test_manual_incident_point_never_moves(client, source):
+    manual = client.post("/api/incidents", json=MANUAL).json()
+    call_id = receive(client, "C03")
+    assert move(client, call_id, manual["id"], "Lo vi yo").status_code == 200
+    after = incidents(client)[manual["id"]]
+    assert (after["lat"], after["lon"], after["radius_m"]) == (41.04, -1.35, 0)
+    assert not any(e["action"] == "incident.relocated" for e in source.list_audit())
+
+
+def test_regroup_audit_has_person_and_reason(client, source):
+    call = group(client, receive(client, "C01")).json()
+    manual = client.post("/api/incidents", json=MANUAL).json()
+    moved = move(client, call["id"], manual["id"], "  Mismo humo  ").json()
+    assert moved["grouping_reason"] == "Agrupada a mano: Mismo humo"
+    entry = next(e for e in source.list_audit() if e["action"] == "call.regrouped")
+    assert (entry["actor"], entry["reason"]) == (TEST_USER, "Mismo humo")
+    assert entry["details"] == {"from": call["incident_id"], "to": manual["id"]}
+
+
+def test_move_rejects_unknown_fields(client):
+    call_id = receive(client, "C01")
+    response = client.put(f"/api/calls/{call_id}/incident", json={"incident_id": None, "actor": "x"})
+    assert_error(response, 422, "invalid_request")

@@ -84,6 +84,27 @@ def group_call(call_id: int, source=Depends(get_source), user=Depends(current_us
     return _in_madrid(call)
 
 
+class CallRegroup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    incident_id: int | None
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)] | None = None
+
+
+@router.put("/{call_id}/incident", response_model=Call)
+def regroup_call(call_id: int, body: CallRegroup, source=Depends(get_source), user=Depends(current_user)):
+    """A person moves a call to another incident, or leaves it ungrouped (incident_id null)."""
+    try:
+        call = call_grouping.regroup_call(source, call_id, body.incident_id, body.reason, user["username"])
+    except Conflict as error:
+        if error.code == "incident_not_found":
+            raise _not_found("incident_not_found", "No existe ese incidente.") from error
+        raise HTTPException(409, detail={"code": error.code, "message": "El incidente está cerrado."}) from error
+    if call is None:
+        raise _not_found("call_not_found", "No existe esa llamada.")
+    return _in_madrid(call)
+
+
 # Loading the scripted test calls is an admin action
 admin_router = APIRouter(prefix="/api/admin/calls", tags=["admin"], dependencies=[Depends(require_admin)])
 
