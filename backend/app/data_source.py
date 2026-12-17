@@ -70,8 +70,34 @@ def _plan_close(current: dict, changes: dict) -> tuple[dict, str | None]:
     return _changed(current, changes), flip
 
 
+def _check_dispatch(incident: dict, vehicle: dict, assigned: bool) -> None:
+    """Why a vehicle cannot be sent to an incident; shared by both sources."""
+    if incident["closed_at"] is not None:
+        raise Conflict("incident_closed")
+    if incident["verification_status"] == "dismissed":
+        raise Conflict("incident_dismissed")
+    if vehicle["retired_at"] is not None:
+        raise Conflict("vehicle_retired")
+    if assigned:
+        raise Conflict("vehicle_assigned")
+    if vehicle["status"] != "available":
+        raise Conflict("vehicle_not_available")
+    if vehicle["blocked_by"]:
+        raise Conflict("vehicle_blocked")
+    if vehicle["crew_count"] < vehicle["min_crew"]:
+        raise Conflict("crew_incomplete")
+
+
 class Conflict(Exception):
     """A unique value is already taken; `code` is the API error code."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+class Missing(Exception):
+    """A referenced row does not exist; `code` is the API error code."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -183,6 +209,7 @@ class CsvSource:
         self._equipment: dict[int, dict] = {}  # no CSV: it starts empty, like the database
         self._maintenance: dict[int, dict] = {}  # same
         self._incidents: dict[int, dict] = {}  # same
+        self._assignments: dict[int, dict] = {}  # same
         self._calls: list[dict] = []  # arrive through POST /api/calls; calls.json is the simulator's script
         self._recount()
 
@@ -484,7 +511,50 @@ class CsvSource:
         details = _status_details(vehicle["status"], status, municipality_code)
         vehicle["status"] = status
         self.log(actor, "vehicle.status_changed", "vehicle", vehicle_id, reason, details)
+        if status in AT_BASE:  # back at base or out of service: it no longer works on an incident
+            for assignment in self._active_assignments(vehicle_id=vehicle_id):
+                self._release(assignment, actor, reason)
         return dict(vehicle)
+
+    def _active_assignments(self, **match) -> list[dict]:
+        return [a for a in self._assignments.values()
+                if a["released_at"] is None and all(a[key] == value for key, value in match.items())]
+
+    def _release(self, assignment: dict, actor: str, reason: str | None = None) -> None:
+        assignment["released_at"] = datetime.now(timezone.utc)
+        self.log(actor, "assignment.released", "assignment", assignment["id"], reason,
+                 {"incident_id": assignment["incident_id"], "vehicle_id": assignment["vehicle_id"]})
+
+    def list_assignments(self, active: bool = False) -> list[dict]:
+        return [dict(a) for a in self._assignments.values() if not active or a["released_at"] is None]
+
+    def assign_vehicle(self, incident_id: int, vehicle_id: int, actor: str) -> dict:
+        incident, vehicle = self._incidents.get(incident_id), self._vehicles.get(vehicle_id)
+        if incident is None:
+            raise Missing("incident_not_found")
+        if vehicle is None:
+            raise Missing("vehicle_not_found")
+        self._recount()
+        _check_dispatch(incident, vehicle, bool(self._active_assignments(vehicle_id=vehicle_id)))
+        assignment = {"id": len(self._assignments) + 1, "incident_id": incident_id, "vehicle_id": vehicle_id,
+                      "personnel_id": None, "assigned_by": actor, "assigned_at": datetime.now(timezone.utc),
+                      "released_at": None}
+        self._assignments[assignment["id"]] = assignment
+        self.log(actor, "assignment.created", "assignment", assignment["id"],
+                 details={"incident_id": incident_id, "vehicle_id": vehicle_id})
+        self.set_vehicle_status(vehicle_id, "en_route", actor)
+        return dict(assignment)
+
+    def release_assignment(self, assignment_id: int, actor: str) -> dict:
+        assignment = self._assignments.get(assignment_id)
+        if assignment is None:
+            raise Missing("assignment_not_found")
+        if assignment["released_at"] is not None:
+            raise Conflict("already_released")
+        self._release(assignment, actor)
+        if self._vehicles[assignment["vehicle_id"]]["status"] in BUSY_STATUSES:
+            self.set_vehicle_status(assignment["vehicle_id"], "available", actor)
+        return dict(assignment)
 
     def list_incidents(self, include_closed: bool = False) -> list[dict]:
         return [dict(i) for i in sorted(self._incidents.values(), key=lambda i: i["id"], reverse=True)
@@ -545,6 +615,8 @@ class CsvSource:
             raise Conflict("incident_closed")
         incident.update(closed_at=datetime.now(timezone.utc), closed_by=actor, closure_reason=reason)
         self.log(actor, "incident.closed", "incident", incident_id, reason)
+        for assignment in self._active_assignments(incident_id=incident_id):
+            self.release_assignment(assignment["id"], actor)
         return dict(incident)
 
     def reopen_incident(self, incident_id: int, actor: str, reason: str) -> dict | None:
@@ -614,6 +686,10 @@ _INCIDENT_SELECT = (
     " estimated_radius_m::float8 AS radius_m,"
     " origin, created_by, created_at, verification_status, verification_source, verified_by, verified_at,"
     " closed_at, closed_by, closure_reason FROM incidents"
+)
+
+_ASSIGNMENT_SELECT = (
+    "SELECT id, incident_id, vehicle_id, personnel_id, assigned_by, assigned_at, released_at FROM assignments"
 )
 
 _MAINTENANCE_SELECT = (
@@ -951,6 +1027,15 @@ class DbSource:
             conn.execute("UPDATE incidents SET closed_at = now(), closed_by = %s, closure_reason = %s WHERE id = %s",
                          (actor, reason, incident_id))
             self._log(conn, actor, "incident.closed", "incident", incident_id, reason)
+            # Same transaction: a closed incident never keeps vehicles. Lock order: incident, vehicle, assignment
+            deployed = conn.execute(
+                "SELECT v.id, v.status FROM vehicles v JOIN assignments a ON a.vehicle_id = v.id"
+                " WHERE a.incident_id = %s AND a.released_at IS NULL ORDER BY v.id FOR UPDATE OF v",
+                (incident_id,)).fetchall()
+            for vehicle in deployed:
+                self._release(conn, actor, vehicle_id=vehicle["id"])
+                if vehicle["status"] in BUSY_STATUSES:
+                    self._set_status(conn, vehicle["id"], vehicle["status"], "available", actor)
             return conn.execute(_INCIDENT_SELECT + " WHERE id = %s", (incident_id,)).fetchone()
 
     def reopen_incident(self, incident_id: int, actor: str, reason: str) -> dict | None:
@@ -1098,10 +1183,67 @@ class DbSource:
                     raise Conflict("vehicle_blocked")
                 if current["crew_count"] < current["min_crew"]:
                     raise Conflict("crew_incomplete")
-            conn.execute("UPDATE vehicles SET status = %s WHERE id = %s", (status, vehicle_id))
-            self._log(conn, actor, "vehicle.status_changed", "vehicle", vehicle_id, reason,
-                      _status_details(old["status"], status, municipality_code))
+            self._set_status(conn, vehicle_id, old["status"], status, actor, reason, municipality_code)
+            if status in AT_BASE:  # back at base or out of service: it no longer works on an incident
+                self._release(conn, actor, reason, vehicle_id=vehicle_id)
             return conn.execute(_VEHICLE_SELECT + " WHERE v.id = %s", (vehicle_id,)).fetchone()
+
+    def _set_status(self, conn, vehicle_id, old, new, actor, reason=None, municipality_code=None) -> None:
+        conn.execute("UPDATE vehicles SET status = %s WHERE id = %s", (new, vehicle_id))
+        self._log(conn, actor, "vehicle.status_changed", "vehicle", vehicle_id, reason,
+                  _status_details(old, new, municipality_code))
+
+    def _release(self, conn, actor, reason=None, *, vehicle_id: int) -> None:
+        """Ends the vehicle's active assignment, if it has one."""
+        row = conn.execute(
+            "UPDATE assignments SET released_at = now() WHERE vehicle_id = %s AND released_at IS NULL"
+            " RETURNING id, incident_id, vehicle_id", (vehicle_id,)).fetchone()
+        if row:
+            self._log(conn, actor, "assignment.released", "assignment", row["id"], reason,
+                      {"incident_id": row["incident_id"], "vehicle_id": row["vehicle_id"]})
+
+    def list_assignments(self, active: bool = False) -> list[dict]:
+        with self._connect() as conn:
+            return conn.execute(_ASSIGNMENT_SELECT + " WHERE NOT %s OR released_at IS NULL ORDER BY id",
+                                (active,)).fetchall()
+
+    def assign_vehicle(self, incident_id: int, vehicle_id: int, actor: str) -> dict:
+        try:
+            with self._connect() as conn:  # assignment, new status and audit rows together
+                incident = conn.execute(_INCIDENT_SELECT + " WHERE id = %s FOR UPDATE", (incident_id,)).fetchone()
+                if incident is None:
+                    raise Missing("incident_not_found")
+                if not conn.execute("SELECT 1 FROM vehicles WHERE id = %s FOR UPDATE", (vehicle_id,)).fetchone():
+                    raise Missing("vehicle_not_found")
+                vehicle = conn.execute(_VEHICLE_SELECT + " WHERE v.id = %s", (vehicle_id,)).fetchone()
+                assigned = conn.execute("SELECT 1 FROM assignments WHERE vehicle_id = %s AND released_at IS NULL",
+                                        (vehicle_id,)).fetchone()
+                _check_dispatch(incident, vehicle, bool(assigned))
+                assignment_id = conn.execute(
+                    "INSERT INTO assignments (incident_id, vehicle_id, assigned_by) VALUES (%s, %s, %s)"
+                    " RETURNING id", (incident_id, vehicle_id, actor)).fetchone()["id"]
+                self._log(conn, actor, "assignment.created", "assignment", assignment_id,
+                          details={"incident_id": incident_id, "vehicle_id": vehicle_id})
+                self._set_status(conn, vehicle_id, vehicle["status"], "en_route", actor)
+                return conn.execute(_ASSIGNMENT_SELECT + " WHERE id = %s", (assignment_id,)).fetchone()
+        except psycopg.errors.UniqueViolation as error:
+            raise Conflict("vehicle_assigned") from error
+
+    def release_assignment(self, assignment_id: int, actor: str) -> dict:
+        with self._connect() as conn:
+            found = conn.execute("SELECT vehicle_id FROM assignments WHERE id = %s", (assignment_id,)).fetchone()
+            if found is None:
+                raise Missing("assignment_not_found")
+            vehicle = conn.execute("SELECT status FROM vehicles WHERE id = %s FOR UPDATE",
+                                   (found["vehicle_id"],)).fetchone()
+            # Read again with the vehicle locked: someone may have released it meanwhile
+            current = conn.execute(_ASSIGNMENT_SELECT + " WHERE id = %s", (assignment_id,)).fetchone()
+            if current["released_at"] is not None:
+                raise Conflict("already_released")
+            self._release(conn, actor, vehicle_id=found["vehicle_id"])
+            if vehicle["status"] in BUSY_STATUSES:
+                self._set_status(conn, found["vehicle_id"], vehicle["status"], "available", actor)
+            return conn.execute(_ASSIGNMENT_SELECT + " WHERE id = %s", (assignment_id,)).fetchone()
 
 
 @lru_cache

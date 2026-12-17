@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CallPanel } from '../components/CallPanel'
+import { DeployedPanel } from '../components/DeployedPanel'
 import { IncidentForm } from '../components/IncidentForm'
 import { IncidentPanel } from '../components/IncidentPanel'
 import { JilocaMap } from '../components/JilocaMap'
@@ -7,11 +8,11 @@ import { SectionList, type Section } from '../components/SectionList'
 import { loadCalls, useCalls } from '../data/calls'
 import { useIncidents } from '../data/incidents'
 import { useReference } from '../data/reference'
+import { loadVehicles } from '../data/vehicles'
 import type { Incident } from '../types/incidents'
 
 const SECTIONS: Section[] = [
   { icon: 'road', title: 'Cortes de carretera', description: 'Tramos afectados y su verificación.' },
-  { icon: 'truck', title: 'Medios desplegados', description: 'Dónde está cada medio y en qué estado.' },
 ]
 
 export function MapPage() {
@@ -35,10 +36,14 @@ export function MapPage() {
   }, [])
 
   // Calls come and go with time: fetch them when the map opens and every minute while it stays open,
-  // so a call leaves the map once it is 24 hours old
+  // so a call leaves the map once it is 24 hours old. Vehicles too: someone else may move them
   useEffect(() => {
-    loadCalls()
-    const timer = setInterval(() => loadCalls(), 60_000)
+    const refresh = () => {
+      loadCalls()
+      loadVehicles()
+    }
+    refresh()
+    const timer = setInterval(refresh, 60_000)
     return () => clearInterval(timer)
   }, [])
 
@@ -88,6 +93,7 @@ export function MapPage() {
         </div>
       </div>
       <CallPanel incidents={incidents} selectedId={callId} onSelect={selectCall} />
+      <DeployedPanel onSelect={select} />
       {point && <IncidentForm point={point} onDone={done} />}
       <SectionList sections={SECTIONS} />
     </>

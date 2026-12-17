@@ -16,6 +16,8 @@ import {
   type Incident,
   type Verification,
 } from '../types/incidents'
+import { useAssignments } from '../data/vehicles'
+import { IncidentVehicles } from './IncidentVehicles'
 
 type Action = Verification | 'close' | 'reopen'
 
@@ -54,6 +56,7 @@ export function IncidentPanel({ selectedId, onSelect, onNew, placing }: Props) {
   const error = useIncidentsError()
   const showClosed = useShowClosed()
   const selected = incidents.find((incident) => incident.id === selectedId) ?? null
+  const deployed = useAssignments().filter((item) => item.incident_id === selectedId).length
 
   const dialogRef = useRef<HTMLDialogElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
@@ -169,6 +172,7 @@ export function IncidentPanel({ selectedId, onSelect, onNew, placing }: Props) {
               </>
             )}
           </dl>
+          <IncidentVehicles key={selected.id} incident={selected} />
           <div className="row-actions">
             {!selected.closed_at &&
               VERIFICATIONS.filter((status) => status !== selected.verification_status).map((status) => (
@@ -188,6 +192,9 @@ export function IncidentPanel({ selectedId, onSelect, onNew, placing }: Props) {
           <h1 id="incident-action-title">
             {action && selected && `${ACTIONS[action].title} ${selected.code}`}
           </h1>
+          {action === 'close' && deployed > 0 && (
+            <p>Al cerrar se liberarán sus medios asignados ({deployed}) y quedarán disponibles.</p>
+          )}
           <label htmlFor="incident-action-text">{action && ACTIONS[action].field}</label>
           <input id="incident-action-text" name="text" required pattern=".*\S.*" maxLength={500} autoComplete="off" autoFocus />
           {actionError && (

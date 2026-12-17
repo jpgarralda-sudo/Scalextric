@@ -474,6 +474,24 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: r
 /* The panel is taken out of the flow so the map alone sets the row height; a long list scrolls inside it */
 .map-side { position: relative; }
 .map-layout ~ .calls { margin: 1rem 0 1.5rem; }
+
+/* Vehicles sent to incidents: the list inside an incident's detail, the panel below the map and the marker count */
+.incident-vehicles { display: grid; gap: 0.4rem; }
+.incident-vehicles h4, .incident-vehicles p { margin: 0; }
+.incident-vehicles ul { display: grid; gap: 0.3rem; margin: 0; padding: 0; list-style: none; }
+.incident-vehicles li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.incident-vehicles form { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.incident-vehicles select { flex: 1 1 10rem; min-width: 0; font: inherit; }
+.deployed { display: grid; gap: 0.75rem; margin-bottom: 1.5rem; padding: 1rem; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); }
+.deployed h2 { margin: 0; font-size: 1.15rem; }
+.deployed ul { margin: 0; padding: 0; list-style: none; }
+.deployed li { display: grid; grid-template-columns: 1.2fr 1.5fr 1fr 10rem 5rem; align-items: center; gap: 0.75rem; padding: 0.5rem 0; border-top: 1px solid var(--color-line); }
+.deployed :is(button, select) { font: inherit; }
+.deployed button.link { padding: 0; border: 0; background: none; color: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
+.deployed :is(button, select):focus-visible, .incident-vehicles :is(button, select):focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+@media (max-width: 900px) { .deployed li { grid-template-columns: 1fr; gap: 0.3rem; } }
+.incident-marker { position: relative; }
+.incident-marker b { position: absolute; top: -0.5rem; right: -0.6rem; min-width: 1.1rem; border-radius: 999px; background: #17403a; color: #fff; font-size: 0.75rem; line-height: 1.1rem; text-align: center; }
 .map-side .incidents { position: absolute; inset: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .map-side .incidents > * { flex-shrink: 0; }
 .map-side .incidents-list { flex: 1 0 8rem; height: 8rem; max-height: none; align-content: start; }
