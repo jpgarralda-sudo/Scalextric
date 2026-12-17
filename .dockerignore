@@ -1,0 +1,56 @@
+# =================================================================
+# .dockerignore — excluye ficheros del contexto de build de Docker
+#
+# Se aplica a TODOS los Dockerfiles del repositorio (backend y frontend)
+# porque ambos se construyen con el raíz del repositorio como contexto.
+#
+# CUÁNDO ACTUALIZAR
+# -----------------
+# - Añade aquí nuevas carpetas de dependencias o artifacts que no deban
+#   enviarse al daemon de Docker (reduce tiempo de transferencia y tamaño).
+# - Si añades un directorio de caché nuevo (ej. .mypy_cache), inclúyelo.
+# =================================================================
+
+# --- Git ---
+.git/
+.gitignore
+
+# --- Secretos y entorno local ---
+# Las variables reales NUNCA deben entrar en la imagen
+.env
+.env.*
+!.env.example
+
+# --- Dependencias instaladas localmente (se reinstalan dentro del contenedor) ---
+frontend/node_modules/
+frontend/dist/
+backend/.venv/
+
+# --- Artefactos de build y test de Python ---
+backend/__pycache__/
+backend/**/__pycache__/
+backend/.pytest_cache/
+backend/.mypy_cache/
+**/*.pyc
+**/*.pyo
+
+# --- Tests y migraciones (no necesarios en la imagen de producción) ---
+backend/tests/
+backend/migrations/
+
+# --- Scripts de gestión local ---
+backend/create_users.py
+backend/load_inventory.py
+backend/load_db.py
+check_db.py
+
+# --- Documentación (no necesaria en la imagen) ---
+docs/
+*.md
+!backend/requirements.txt
+
+# --- IDE y editor ---
+.vscode/
+.idea/
+*.swp
+*.swo

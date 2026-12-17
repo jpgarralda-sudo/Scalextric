@@ -1,0 +1,49 @@
+# =================================================================
+# ci-cd.yml — Pipeline completo: build → push → deploy
+#
+# CUÁNDO SE EJECUTA
+# -----------------
+# Solo manualmente (workflow_dispatch) para evitar deploys accidentales.
+# Si quieres despliegue automático tras fusionar a main, cambia el trigger a:
+#   push:
+#     branches: [main]
+#
+# FLUJO
+# -----
+# 1. build-push (paralelo backend + frontend) → imágenes en Harbor
+# 2. deploy → actualiza los Deployments de Kubernetes
+#
+# VARIABLES Y SECRETOS NECESARIOS
+# --------------------------------
+# Ver build-push.yml y deploy.yml para la lista completa.
+# =================================================================
+
+name: CI/CD — Build, Push y Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Etiqueta a desplegar tras el build (vacío = latest)"
+        required: false
+        default: "latest"
+
+jobs:
+
+  build-push:
+    name: Build y Push
+    uses: ./.github/workflows/build-push.yml
+    secrets:
+      HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+      HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+
+  deploy:
+    name: Deploy
+    needs: build-push
+    uses: ./.github/workflows/deploy.yml
+    with:
+      tag: ${{ github.event.inputs.tag || 'latest' }}
+    secrets:
+      K8S_API_SERVER: ${{ secrets.K8S_API_SERVER }}
+      K8S_API_PORT: ${{ secrets.K8S_API_PORT }}
+      K8S_TOKEN: ${{ secrets.K8S_TOKEN }}

@@ -1,0 +1,64 @@
+# =================================================================
+# k8s/cert-manager/cluster-issuer.yaml
+#
+# Define los emisores de certificados TLS para Let's Encrypt.
+# Se proporcionan dos issuers:
+#   - letsencrypt-staging : para pruebas (sin límite de peticiones, cert NO confiable)
+#   - letsencrypt-prod    : para producción (cert confiable, límite de 50 certs/semana)
+#
+# PREREQ: cert-manager instalado en el clúster (ver k8s/README.md).
+#
+# CÓMO APLICAR
+# ------------
+# 1. Sustituye "admin@example.com" por tu email real (recibirás avisos de expiración).
+# 2. kubectl apply -f k8s/cert-manager/cluster-issuer.yaml
+# 3. Verifica: kubectl get clusterissuer
+#
+# El Ingress (k8s/ingress/ingress.yaml) referencia letsencrypt-prod mediante
+# la anotación cert-manager.io/cluster-issuer.
+# =================================================================
+
+# # --- Issuer de STAGING (pruebas) ---
+# # Genera certificados firmados por "Fake LE Intermediate X1"
+# # Los navegadores mostrarán un aviso de certificado no confiable: es normal en staging
+# apiVersion: cert-manager.io/v1
+# kind: ClusterIssuer
+# metadata:
+#   name: letsencrypt-staging
+# spec:
+#   acme:
+#     # Punto de entrada ACME de Let's Encrypt en staging
+#     server: https://acme-staging-v02.api.letsencrypt.org/directory
+#     # IMPORTANTE: sustituir por tu email real
+#     email: vampero18@gmail.com
+#     # El Secret donde cert-manager guardará la clave privada ACME
+#     privateKeySecretRef:
+#       name: letsencrypt-staging-key
+#     solvers:
+#       # HTTP-01: Let's Encrypt comprueba la propiedad del dominio haciendo
+#       # una petición HTTP a /.well-known/acme-challenge/...
+#       # Requiere que el nginx-ingress-controller esté accesible desde Internet
+#       - http01:
+#           ingress:
+#             ingressClassName: nginx
+
+---
+
+# --- Issuer de PRODUCCIÓN ---
+# Genera certificados confiables firmados por Let's Encrypt
+# Límite: 50 certificados por dominio y semana. Usar staging para probar primero.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    # IMPORTANTE: sustituir por tu email real
+    email: vampero18@gmail.com
+    privateKeySecretRef:
+      name: letsencrypt-prod-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: nginx

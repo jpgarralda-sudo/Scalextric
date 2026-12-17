@@ -1,0 +1,122 @@
+# =================================================================
+# k8s/ingress/ingress.yaml
+#
+# Ingress para el nginx Ingress Controller ya instalado en el clúster.
+# TLS gestionado por cert-manager (Let's Encrypt).
+#
+# PREREQS
+# -------
+# 1. nginx Ingress Controller ya instalado (asumido).
+#    Verifica la ingressClassName con:
+#      kubectl get ingressclass
+#    Si tu controlador usa un nombre distinto de "nginx", actualiza
+#    spec.ingressClassName y el solver de cert-manager en cluster-issuer.yaml.
+# 2. cert-manager instalado y ClusterIssuers creados (ver k8s/cert-manager/).
+# 3. DNS apuntando a la IP del LoadBalancer del Ingress Controller.
+#    kubectl get svc -n ingress-nginx ingress-nginx-controller \
+#      -o jsonpath='{.status.loadBalancer.ingress[0].ip}'
+#
+# CÓMO APLICAR
+# ------------
+# 1. Sustituye scalextric.example.com por tu dominio real (dos apariciones).
+# 2. kubectl apply -f k8s/ingress/ingress.yaml
+# 3. Sigue el progreso del certificado:
+#      kubectl describe certificate scalextric-tls -n scalextric
+#
+# ENRUTAMIENTO
+# ------------
+# /api/*   →  scalextric-backend:8001  (FastAPI)
+# /health  →  scalextric-backend:8001  (health check)
+# /*       →  scalextric-frontend:80   (nginx + React SPA)
+#
+# PRUEBA CON STAGING PRIMERO
+# --------------------------
+# Cambia la anotación a "letsencrypt-staging" para validar el flujo sin
+# consumir cuota de producción. Cuando funcione, vuelve a "letsencrypt-prod"
+# y borra el Secret para que se regenere:
+#   kubectl delete secret scalextric-tls -n scalextric
+#
+# NOTA SOBRE configuration-snippet
+# ---------------------------------
+# La anotación configuration-snippet requiere que el Ingress Controller
+# tenga habilitados los snippets. Si recibes un error 403 o "forbidden",
+# el controlador los tiene desactivados (por defecto desde nginx-ingress 1.9+).
+# Para habilitarlos añade en el ConfigMap del controlador:
+#   allow-snippet-annotations: "true"
+# Si prefieres no tocar el controlador, comenta el bloque configuration-snippet
+# y aplica las cabeceras HSTS en otro nivel (CDN, cert-manager, etc.).
+# =================================================================
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: scalextric-ingress
+  namespace: scalextric
+  labels:
+    app.kubernetes.io/name: scalextric
+  annotations:
+    # cert-manager emitirá y renovará el certificado automáticamente
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+
+    # Fuerza HTTPS: redirige HTTP → HTTPS
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+
+    # Tamaño máximo del cuerpo de petición
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+
+    # Timeouts extendidos: necesarios para Server-Sent Events (SSE) y para
+    # peticiones lentas de FastAPI (consultas a Supabase, llamadas a Claude)
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "60"
+
+    # Sin buffering: imprescindible para que los eventos SSE lleguen al
+    # navegador en tiempo real sin que nginx los acumule en memoria
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+
+    # HTTP/1.1 hacia el upstream para soportar keep-alive y chunked encoding
+    nginx.ingress.kubernetes.io/proxy-http-version: "1.1"
+
+    # Cabeceras de seguridad (ver nota HSTS arriba si tienes problemas)
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+      add_header X-Content-Type-Options "nosniff" always;
+spec:
+  ingressClassName: nginx
+
+  # TLS: cert-manager almacena el certificado en el Secret scalextric-tls
+  tls:
+    - hosts:
+        # IMPORTANTE: sustituir por tu dominio real
+        - salud24.es
+      secretName: scalextric-tls
+
+  rules:
+    # IMPORTANTE: sustituir por tu dominio real
+    - host: salud24.es
+      http:
+        paths:
+          # Rutas de API → backend FastAPI
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: scalextric-backend
+                port:
+                  number: 8001
+          # Health check del backend accesible directamente
+          - path: /health
+            pathType: Exact
+            backend:
+              service:
+                name: scalextric-backend
+                port:
+                  number: 8001
+          # Todo lo demás → frontend React (SPA)
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: scalextric-frontend
+                port:
+                  number: 80

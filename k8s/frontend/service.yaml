@@ -1,0 +1,24 @@
+# =================================================================
+# k8s/frontend/service.yaml
+#
+# Service ClusterIP que expone nginx dentro del clúster.
+# El Ingress enruta el tráfico / a este Service.
+# =================================================================
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: scalextric-frontend
+  namespace: scalextric
+  labels:
+    app.kubernetes.io/name: scalextric-frontend
+    app.kubernetes.io/component: frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: scalextric-frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+      protocol: TCP
