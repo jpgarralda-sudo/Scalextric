@@ -22,6 +22,16 @@ def _text(max_length: int):
 # Margin around the municipalities' points, in degrees (about 10 km)
 AREA_MARGIN = 0.1
 
+
+def in_area(towns: list[dict], points: list[tuple[float, float]]) -> bool:
+    """Every (lon, lat) inside the box around the municipalities plus the margin.
+
+    The box is convex, so a line whose vertices are inside stays inside.
+    """
+    lats, lons = [town["lat"] for town in towns], [town["lon"] for town in towns]
+    return all(min(lats) - AREA_MARGIN <= lat <= max(lats) + AREA_MARGIN
+               and min(lons) - AREA_MARGIN <= lon <= max(lons) + AREA_MARGIN for lon, lat in points)
+
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
 
@@ -124,9 +134,7 @@ def create_incident(new: NewIncident, source=Depends(get_source), user=Depends(c
     towns = source.list_municipalities()
     if new.municipality not in {town["name"] for town in towns}:
         raise _unprocessable("unknown_municipality", f"No existe el municipio {new.municipality}.")
-    lats, lons = [town["lat"] for town in towns], [town["lon"] for town in towns]
-    if not (min(lats) - AREA_MARGIN <= new.lat <= max(lats) + AREA_MARGIN
-            and min(lons) - AREA_MARGIN <= new.lon <= max(lons) + AREA_MARGIN):
+    if not in_area(towns, [(new.lon, new.lat)]):
         raise _unprocessable("outside_area", "El punto está fuera de la comarca del Jiloca.")
     return source.create_incident(new.model_dump(), user["username"])
 

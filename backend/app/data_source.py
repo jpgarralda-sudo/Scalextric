@@ -183,6 +183,7 @@ class CsvSource:
         self._equipment: dict[int, dict] = {}  # no CSV: it starts empty, like the database
         self._maintenance: dict[int, dict] = {}  # same
         self._incidents: dict[int, dict] = {}  # same
+        self._road_closures: dict[int, dict] = {}  # starts empty, like the database
         self._calls: list[dict] = []  # arrive through POST /api/calls; calls.json is the simulator's script
         self._recount()
 
@@ -557,6 +558,29 @@ class CsvSource:
         self.log(actor, "incident.reopened", "incident", incident_id, reason)
         return dict(incident)
 
+    def list_road_closures(self) -> list[dict]:
+        return [dict(c) for c in sorted(self._road_closures.values(), key=lambda c: c["id"], reverse=True)]
+
+    def create_road_closure(self, fields: dict, actor: str) -> dict:
+        closure = {**fields, "id": len(self._road_closures) + 1, "verification_status": "unverified",
+                   "verification_source": None, "verified_by": None, "verified_at": None,
+                   "created_at": datetime.now(timezone.utc)}
+        self._road_closures[closure["id"]] = closure
+        self.log(actor, "road_closure.created", "road_closure", closure["id"], details={"call_id": fields["call_id"]})
+        return dict(closure)
+
+    def verify_road_closure(self, closure_id: int, status: str, source: str | None, actor: str,
+                            reason: str | None) -> dict | None:
+        closure = self._road_closures.get(closure_id)
+        if closure is None:
+            return None
+        if closure["verification_status"] == status:
+            raise Conflict("same_status")
+        details = {"from": closure["verification_status"], "to": status, "source": source}
+        closure.update(_verification_fields(status, source, actor, datetime.now(timezone.utc)))
+        self.log(actor, "road_closure.verified", "road_closure", closure_id, reason, details)
+        return dict(closure)
+
 
 _LAT_LON = (
     "extensions.st_y(location::extensions.geometry) AS lat, "
@@ -614,6 +638,12 @@ _INCIDENT_SELECT = (
     " estimated_radius_m::float8 AS radius_m,"
     " origin, created_by, created_at, verification_status, verification_source, verified_by, verified_at,"
     " closed_at, closed_by, closure_reason FROM incidents"
+)
+
+# segment comes back as a GeoJSON dict ([lon, lat]), the same shape the API receives
+_ROAD_CLOSURE_SELECT = (
+    "SELECT id, description, extensions.st_asgeojson(segment::extensions.geometry)::json AS segment,"
+    " call_id, verification_status, verification_source, verified_by, verified_at, created_at FROM road_closures"
 )
 
 _MAINTENANCE_SELECT = (
@@ -964,6 +994,37 @@ class DbSource:
                          " WHERE id = %s", (incident_id,))
             self._log(conn, actor, "incident.reopened", "incident", incident_id, reason)
             return conn.execute(_INCIDENT_SELECT + " WHERE id = %s", (incident_id,)).fetchone()
+
+    def list_road_closures(self) -> list[dict]:
+        with self._connect() as conn:
+            return conn.execute(_ROAD_CLOSURE_SELECT + " ORDER BY id DESC").fetchall()
+
+    def create_road_closure(self, fields: dict, actor: str) -> dict:
+        with self._connect() as conn:
+            closure_id = conn.execute(
+                "INSERT INTO road_closures (description, segment, call_id) VALUES (%(description)s,"
+                " extensions.st_geomfromgeojson(%(segment)s::text)::extensions.geography, %(call_id)s) RETURNING id",
+                {**fields, "segment": fields["segment"] and json.dumps(fields["segment"])},
+            ).fetchone()["id"]
+            self._log(conn, actor, "road_closure.created", "road_closure", closure_id,
+                      details={"call_id": fields["call_id"]})
+            return conn.execute(_ROAD_CLOSURE_SELECT + " WHERE id = %s", (closure_id,)).fetchone()
+
+    def verify_road_closure(self, closure_id: int, status: str, source: str | None, actor: str,
+                            reason: str | None) -> dict | None:
+        with self._connect() as conn:
+            closure = conn.execute(_ROAD_CLOSURE_SELECT + " WHERE id = %s FOR UPDATE", (closure_id,)).fetchone()
+            if closure is None:
+                return None
+            if closure["verification_status"] == status:
+                raise Conflict("same_status")
+            fields = _verification_fields(status, source, actor, datetime.now(timezone.utc))
+            conn.execute("UPDATE road_closures SET verification_status = %(verification_status)s,"
+                         " verification_source = %(verification_source)s, verified_by = %(verified_by)s,"
+                         " verified_at = %(verified_at)s WHERE id = %(id)s", {**fields, "id": closure_id})
+            self._log(conn, actor, "road_closure.verified", "road_closure", closure_id, reason,
+                      {"from": closure["verification_status"], "to": status, "source": source})
+            return conn.execute(_ROAD_CLOSURE_SELECT + " WHERE id = %s", (closure_id,)).fetchone()
 
     def list_equipment(self) -> list[dict]:
         with self._connect() as conn:

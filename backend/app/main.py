@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app import admin, admin_resources, auth, calls, equipment, incidents, reference, vehicles
+from app import admin, admin_resources, auth, calls, equipment, incidents, reference, road_closures, vehicles
 
 app = FastAPI(title="Scalextric API (SIMULATION)")
 
@@ -23,6 +23,7 @@ app.include_router(admin_resources.router)
 app.include_router(reference.router, dependencies=[Depends(auth.current_user)])
 app.include_router(vehicles.router, dependencies=[Depends(auth.current_user)])
 app.include_router(incidents.router, dependencies=[Depends(auth.current_user)])
+app.include_router(road_closures.router, dependencies=[Depends(auth.current_user)])
 app.include_router(calls.router, dependencies=[Depends(auth.current_user)])
 app.include_router(calls.admin_router)
 app.include_router(equipment.router, dependencies=[Depends(auth.current_user)])
