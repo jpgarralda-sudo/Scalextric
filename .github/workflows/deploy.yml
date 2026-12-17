@@ -58,7 +58,7 @@ jobs:
   deploy:
     name: Desplegar en Kubernetes
     # Runner self-hosted en la LAN del cluster (ARC o server1)
-    runs-on: [self-hosted, scalextric]
+    runs-on: [scalextric]
     permissions:
       contents: read
 
