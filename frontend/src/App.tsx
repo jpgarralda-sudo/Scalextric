@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { Layout } from './components/Layout'
 import { useSession } from './data/session'
 import { AdminPage } from './pages/AdminPage'
+import { HomePage } from './pages/HomePage'
 import { InventoryPage } from './pages/InventoryPage'
 import { LoginPage } from './pages/LoginPage'
 import { MapPage } from './pages/MapPage'
@@ -27,11 +28,11 @@ export default function App() {
           </RequireSession>
         }
       >
-        <Route index element={<Navigate to="/inventory" replace />} />
+        <Route index element={<HomePage />} />
         <Route path="inventory" element={<InventoryPage />} />
         <Route path="map" element={<MapPage />} />
         <Route path="admin" element={<AdminPage />} />
-        <Route path="*" element={<Navigate to="/inventory" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
   )

@@ -1,0 +1,287 @@
+/* Vega Response brand. Loaded after index.css and overrides its colors, so both themes
+   work without rewriting the styles of each screen */
+
+:root {
+  --color-bg: #eaf1f0;
+  --color-surface: #ffffff;
+  --color-text: #10282c;
+  --color-muted: #48615f;
+  --color-line: #ccdcda;
+  --color-primary: #17403a;
+  --color-on-primary: #ffffff;
+  --color-accent: #f6c026; /* simulation banner and focus ring */
+  --color-soft: #dfe9e8;
+  --color-header: #17403a;
+  --logo-left: #8fd6df;
+  --logo-right: #ffffff;
+  --font-body: Figtree, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Bricolage Grotesque', Figtree, system-ui, sans-serif;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --color-bg: #0b1b22;
+  --color-surface: #12272f;
+  --color-text: #eaf3f4;
+  --color-muted: #a9c2c7;
+  --color-line: #2b4a54;
+  --color-primary: #8fd6df;
+  --color-on-primary: #08181d;
+  --color-soft: #1a343d;
+  --color-header: #07131a;
+  color-scheme: dark;
+}
+
+body { font-family: var(--font-body); }
+h1, h2, .app-title { font-family: var(--font-display); }
+
+/* Header */
+.app-bar { background: var(--color-header); }
+.brand { display: inline-flex; align-items: center; gap: 0.6rem; font-size: 1.3rem; font-weight: 700; }
+.logo-left { stroke: var(--logo-left); }
+.logo-right { stroke: var(--logo-right); }
+.logo-dot { fill: #f2a33c; }
+nav::before { background: #fff; }
+nav a.active { color: #10282c; }
+/* Administrators see four tabs */
+nav:has(a:nth-child(4)) { --tabs: 4; }
+nav:has(a:nth-child(4).active)::before { transform: translateX(300%); }
+.session { flex-wrap: wrap; }
+
+@media (max-width: 560px) {
+  nav a { flex-direction: column; gap: 0.15rem; padding: 0.4rem 0.2rem; font-size: 0.8rem; }
+  nav, nav::before { border-radius: 16px; }
+}
+
+/* Parts of index.css with fixed light colors or white text on the primary color */
+.fleet button.send,
+.admin form button[type='submit'],
+.login button,
+.incidents button.primary,
+:is(.incidents dialog, .incident-form) button[type='submit'] { color: var(--color-on-primary); }
+dialog, .incident-form { background: var(--color-surface); color: var(--color-text); }
+
+[data-theme='dark'] .admin th,
+[data-theme='dark'] .admin input:disabled,
+[data-theme='dark'] .admin tr[data-retired] td,
+[data-theme='dark'] .incidents-list button[data-state='closed'],
+[data-theme='dark'] .crew[data-crew='empty'] { background: var(--color-soft); }
+[data-theme='dark'] .crew[data-crew='full'] { background: #1e4a34; }
+[data-theme='dark'] .crew[data-crew='partial'] { background: #574510; }
+[data-theme='dark'] .fleet-error { background: #3a1719; color: #ffc9c4; }
+[data-theme='dark'] .admin-done { background: #173a2a; }
+[data-theme='dark'] .placing-hint { background: #3a3012; }
+[data-theme='dark'] .fleet .blocked { color: #ff9a8f; }
+[data-theme='dark'] .incidents-list button:not([data-state='dismissed'], [data-state='closed']) { border-left-color: #ff6a4d; }
+
+/* Login: the map fills the screen and the card floats over it */
+.login-screen { min-height: 100vh; display: flex; flex-direction: column; }
+.login-screen > .simulation-banner { position: relative; }
+.town-map {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  background: var(--color-bg);
+}
+.town-map .terrain { fill: none; stroke: var(--color-line); stroke-width: 1.4; }
+.town-map .valley { fill: none; stroke: #2f8f9f; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.town-map .town { fill: var(--color-primary); }
+.town-map text { fill: var(--color-text); font-size: 15px; font-weight: 600; }
+.town-map .pulse {
+  fill: none;
+  stroke: #f2a33c;
+  stroke-width: 3;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pulse 3s ease-out infinite;
+}
+@keyframes pulse {
+  from { transform: scale(0.6); opacity: 1; }
+  to { transform: scale(2.6); opacity: 0; }
+}
+
+main.login {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+  padding: 1.5rem clamp(1rem, 9vw, 8.75rem);
+}
+.login-card {
+  width: 100%;
+  max-width: 26rem;
+  box-sizing: border-box;
+  padding: 2.25rem 2rem;
+  border-radius: 28px;
+  border: 1px solid rgb(255 255 255 / 0.9);
+  background: rgb(255 255 255 / 0.82);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 24px 60px rgb(4 20 26 / 0.3);
+  text-align: center;
+}
+[data-theme='dark'] .login-card { background: rgb(12 30 37 / 0.82); border-color: rgb(255 255 255 / 0.16); }
+.login-card .logo-left { stroke: #2f7f8f; }
+.login-card .logo-right { stroke: #17403a; }
+[data-theme='dark'] .login-card .logo-left { stroke: #8fd6df; }
+[data-theme='dark'] .login-card .logo-right { stroke: #fff; }
+.login-card .lead { margin-bottom: 0; }
+.login form { text-align: left; }
+.login input { min-height: 3rem; box-sizing: border-box; border-radius: 14px; }
+.login button { min-height: 3.1rem; border-radius: 999px; }
+.login .login-theme-row button {
+  margin-top: 0.75rem;
+  min-height: 2.75rem;
+  background: transparent;
+  color: var(--color-muted);
+  border: 0;
+  font-weight: 400;
+}
+
+/* Home: the landscape sits behind the header and the content */
+body:has(.home) .app-bar { background: transparent; }
+body:has(.home) .contours { display: none; }
+body:has(.home) .brand,
+body:has(.home) .session,
+body:has(.home) nav { background: rgb(8 22 28 / 0.62); border-radius: 999px; }
+body:has(.home) .brand { padding: 0.35rem 1.2rem 0.35rem 0.7rem; }
+body:has(.home) .session { padding: 0.3rem 0.4rem 0.3rem 1rem; }
+main:has(.home) { max-width: none; padding: 0; animation: none; }
+
+.home {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 2rem;
+  min-height: calc(100vh - 9rem);
+  box-sizing: border-box;
+  padding: 2.5rem;
+  color: #fff;
+}
+.landscape {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+}
+.sky-top { stop-color: #8fb4c2; }
+.sky-middle { stop-color: #e9d3b0; }
+.sky-low { stop-color: #f7c98b; }
+.glow { stop-color: #ffe9b8; }
+.sun { fill: #ffe9b8; r: 38px; }
+.mist { stop-color: #fff3e0; }
+.mist-core { stop-opacity: 0.55; }
+.smoke { stop-color: #6f7f84; }
+.ember { fill: #ff8a3d; }
+.hill-0 { fill: #a9bfc0; }
+.hill-1 { fill: #7e9fa0; }
+.hill-2 { fill: #557d7a; }
+.hill-3 { fill: #2f5a55; }
+.hill-4 { fill: #14332f; }
+[data-theme='dark'] .sky-top { stop-color: #07131c; }
+[data-theme='dark'] .sky-middle { stop-color: #14303d; }
+[data-theme='dark'] .sky-low { stop-color: #3a5560; }
+[data-theme='dark'] .glow { stop-color: #cfe3ea; }
+[data-theme='dark'] .sun { fill: #cfe3ea; r: 26px; }
+[data-theme='dark'] .mist { stop-color: #7fa3ae; }
+[data-theme='dark'] .mist-core { stop-opacity: 0.22; }
+[data-theme='dark'] .smoke { stop-color: #b9c9cf; }
+[data-theme='dark'] .hill-0 { fill: #2c4a55; }
+[data-theme='dark'] .hill-1 { fill: #213d47; }
+[data-theme='dark'] .hill-2 { fill: #172f37; }
+[data-theme='dark'] .hill-3 { fill: #0f222a; }
+[data-theme='dark'] .hill-4 { fill: #081418; }
+
+.puff {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: puff 12s linear infinite;
+}
+@keyframes puff {
+  0% { transform: translate(0, 0) scale(0.3); opacity: 0; }
+  12% { opacity: 0.75; }
+  100% { transform: translate(-190px, -250px) scale(4.2); opacity: 0; }
+}
+.drift { animation: drift 26s ease-in-out infinite alternate; }
+@keyframes drift {
+  from { transform: translateX(-90px); }
+  to { transform: translateX(90px); }
+}
+
+.home-intro { flex: 1 1 26rem; max-width: 39rem; text-shadow: 0 1px 14px rgb(0 0 0 / 0.75); }
+.home-intro h1 { font-size: clamp(2.5rem, 5vw, 4.25rem); line-height: 1.02; }
+.home-intro p { margin: 1.1rem 0 1.6rem; font-size: 1.2rem; max-width: 46ch; }
+.home-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; text-shadow: none; }
+.home-button {
+  padding: 0.85rem 1.75rem;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.45);
+  background: rgb(8 22 28 / 0.62);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+.home-button.is-main { background: #fff; color: #10282c; border-color: #fff; }
+.home-button:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+
+.home-cards { flex: 1 1 30rem; max-width: 44rem; display: flex; flex-wrap: wrap; gap: 0.9rem; }
+.home-card {
+  flex: 1 1 13rem;
+  padding: 1.25rem 1.4rem;
+  border-radius: 20px;
+  border: 1px solid rgb(255 255 255 / 0.22);
+  background: rgb(10 32 36 / 0.64);
+  backdrop-filter: blur(14px);
+}
+.home-card.is-wide { flex-basis: 100%; }
+.home-card h2 { margin: 0; font-family: var(--font-body); font-size: 0.95rem; font-weight: 600; }
+.home-number {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 3rem;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.home-number span { font-size: 1.35rem; font-weight: 600; }
+.home-card ul { margin: 0.5rem 0 0; padding: 0; list-style: none; font-size: 0.9rem; }
+.home-card li { display: flex; align-items: center; gap: 0.5rem; }
+/* Same rule as the map: the border style tells the state, color only reinforces it */
+.home-card li::before { content: ''; width: 0.75rem; height: 0.75rem; border-radius: 50%; border: 2px dashed #ffc46b; }
+.home-card li.is-confirmed::before { border: 2px solid #ff6a4d; background: #ff6a4d; }
+.home-error { flex-basis: 100%; margin: 0; padding: 0.5rem 0.9rem; border-radius: 12px; background: #7a1414; }
+
+@media (max-width: 560px) {
+  .home { padding: 1.25rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .puff { opacity: 0.18; }
+}
+
+/* Four tabs, name and buttons must fit in one row on a desktop screen */
+.app-bar nav { grid-template-columns: repeat(var(--tabs), minmax(0, 1fr)); }
+@media (min-width: 561px) {
+  .app-bar nav a { padding: 0.5rem 0.85rem; font-size: 0.95rem; }
+  .app-bar .session { flex-wrap: nowrap; gap: 0.5rem; font-size: 0.85rem; }
+}
+@media (max-width: 560px) {
+  .app-bar nav a { font-size: 0.72rem; }
+}
+
+/* The simulation notice keeps dark text on yellow in both themes */
+.simulation-banner { color: #1c1600; }
+
+/* Primary button of the incidents panel: flat, like the rest of the brand buttons */
+.incidents button.primary { border: 1px solid transparent; border-radius: 999px; padding: 0.35rem 0.9rem; }
+
+/* "Administración" is the longest tab: give it room inside the pill on narrow screens */
+@media (max-width: 560px) {
+  .app-bar nav a { font-size: 0.66rem; padding-inline: 0.1rem; }
+}

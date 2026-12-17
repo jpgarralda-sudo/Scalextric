@@ -2,6 +2,7 @@
 import type { EventType } from '../types/incidents'
 
 export const SHAPES = {
+  home: 'M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5',
   inventory: 'M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10',
   map: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14',
   people: 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM3 20c0-3.3 2.7-6 6-6s6 2.700 6 6M16 5a3 3 0 010 6M18 14.5c1.8.9 3 2.9 3 5.500',
