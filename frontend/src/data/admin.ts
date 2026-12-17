@@ -33,6 +33,9 @@ export const updateUser = (id: number, changes: Partial<UserFields> & { reason?:
 export const setPassword = (id: number, password: string, reason?: string) =>
   call<void>(`/api/admin/users/${id}/password`, send('PUT', { password, reason }))
 
+// Loads the 20 scripted test calls; reason: optional, kept in the audit log
+export const seedCalls = (reason?: string) => call<{ count: number }>('/api/admin/calls/seed', send('POST', { reason }))
+
 export const listAudit = (actor: string) =>
   call<AuditEntry[]>('/api/admin/audit' + (actor ? `?actor=${encodeURIComponent(actor)}` : ''))
 
