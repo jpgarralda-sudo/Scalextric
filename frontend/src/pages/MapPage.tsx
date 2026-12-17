@@ -1,9 +1,11 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { IncidentForm } from '../components/IncidentForm'
 import { IncidentPanel } from '../components/IncidentPanel'
 import { JilocaMap } from '../components/JilocaMap'
 import { SectionList, type Section } from '../components/SectionList'
 import { useIncidents } from '../data/incidents'
 import { useReference } from '../data/reference'
+import type { Incident } from '../types/incidents'
 
 const SECTIONS: Section[] = [
   { icon: 'phone', title: 'Llamadas', description: 'Avisos recibidos y desde dónde se hacen.' },
@@ -24,6 +26,20 @@ export function MapPage() {
     setPlacing(false)
     setPoint({ lat, lon })
   }, [])
+  const done = useCallback((created: Incident | null) => {
+    setPoint(null)
+    if (created) setSelectedId(created.id)
+  }, [])
+
+  // Esc leaves placing mode, like the Cancel button
+  useEffect(() => {
+    if (!placing) return
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPlacing(false)
+    }
+    document.addEventListener('keydown', cancel)
+    return () => document.removeEventListener('keydown', cancel)
+  }, [placing])
 
   return (
     <>
@@ -36,6 +52,14 @@ export function MapPage() {
       )}
       <div className="map-layout">
         <div>
+          {placing && (
+            <p className="placing-hint" role="status">
+              Pulsa en el mapa donde está el incidente.
+              <button type="button" onClick={() => setPlacing(false)}>
+                Cancelar
+              </button>
+            </p>
+          )}
           <JilocaMap
             incidents={incidents}
             selectedId={selectedId}
@@ -51,7 +75,7 @@ export function MapPage() {
         </div>
         <IncidentPanel selectedId={selectedId} onSelect={select} onNew={() => setPlacing(true)} placing={placing} />
       </div>
-      {point && null /* the new incident form arrives in the next step */}
+      {point && <IncidentForm point={point} onDone={done} />}
       <SectionList sections={SECTIONS} />
     </>
   )
