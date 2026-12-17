@@ -432,6 +432,11 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: r
 .incidents h2 { margin: 0; font-size: 1.15rem; }
 .incidents-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
 .incidents-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+/* Same pills as the app's other actions: filled for the main one, outlined for the other */
+.incidents-actions button { padding: 0.55rem 1.2rem; border: 1px solid var(--color-primary); border-radius: 999px; background: transparent; color: var(--color-primary); cursor: pointer; }
+.incidents-actions button.primary { background: var(--color-primary); color: var(--color-on-primary, #fff); }
+.incidents-actions button:hover:not(:disabled) { filter: brightness(1.15); }
+.incidents-actions button:disabled { opacity: 0.55; cursor: default; }
 .incidents-closed { display: flex; align-items: center; gap: 0.5rem; }
 .incidents-empty { margin: 0; color: var(--color-muted); }
 .incidents-list { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; max-height: 22rem; overflow-y: auto; }
