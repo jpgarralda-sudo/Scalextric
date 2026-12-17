@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Navigate, useLocation } from 'react-router'
-import { SimulationBanner } from '../components/SimulationBanner'
 import { login, useSession } from '../data/session'
 
 export function LoginPage() {
@@ -14,9 +13,6 @@ export function LoginPage() {
 
   return (
     <>
-      <header className="app-header">
-        <SimulationBanner />
-      </header>
       <main className="login">
         <h1>Centro de emergencias del Jiloca</h1>
         <p className="lead">Inicia sesión para continuar.</p>

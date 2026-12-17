@@ -3,7 +3,6 @@ import { NavLink, Outlet, useLocation } from 'react-router'
 import { logout, useSession } from '../data/session'
 import { ContourLines } from './ContourLines'
 import { Icon } from './Icon'
-import { SimulationBanner } from './SimulationBanner'
 
 export function Layout() {
   const { pathname } = useLocation()
@@ -13,7 +12,6 @@ export function Layout() {
   return (
     <>
       <header className="app-header">
-        <SimulationBanner />
         <div className="app-bar">
           <ContourLines />
           <span className="app-title">Centro de emergencias del Jiloca</span>
