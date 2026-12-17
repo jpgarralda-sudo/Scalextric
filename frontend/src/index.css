@@ -544,3 +544,11 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: r
 
 /* Estimated zone of an AI incident: dashed, faint, never mistaken for a confirmed point */
 .incident-zone { stroke: #a3261b; stroke-width: 2; fill: #a3261b; fill-opacity: 0.08; }
+
+/* Equipment (T23): same card as the fleet, stacked in one column */
+.stock li { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; }
+.stock li[data-low='true'] { border-left-color: #c2452d; }
+.stock .movement { display: flex; flex-wrap: wrap; gap: 0.5rem; width: 100%; margin-top: 0.35rem; }
+.stock .movement input { padding: 0.35rem 0.5rem; border: 1px solid var(--color-line); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+.stock .movement input[type='number'] { width: 7rem; }
+.stock .movement input[type='text'] { flex: 1 1 12rem; }

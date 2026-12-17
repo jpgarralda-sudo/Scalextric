@@ -141,3 +141,6 @@ export type MaintenanceRecord = {
   itv_expiry_date: string | null
   notes: string | null
 }
+
+// GET /api/equipment (only items in use)
+export type Equipment = Omit<AdminEquipment, 'retired_at'>
