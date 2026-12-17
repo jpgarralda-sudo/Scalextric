@@ -504,6 +504,14 @@ _VEHICLE_SELECT = """
     FROM vehicles v
 """
 
+_INCIDENT_SELECT = (
+    "SELECT id, event_type, custom_type, municipality, description,"
+    " extensions.st_y(estimated_zone::extensions.geometry) AS lat,"
+    " extensions.st_x(estimated_zone::extensions.geometry) AS lon,"
+    " origin, created_by, created_at, verification_status, verification_source, verified_by, verified_at,"
+    " closed_at, closed_by, closure_reason FROM incidents"
+)
+
 _MAINTENANCE_SELECT = (
     "SELECT id, vehicle_id, kind, opened_at, closed_at, next_check_date, itv_expiry_date, notes"
     " FROM maintenance_records"
@@ -718,6 +726,60 @@ class DbSource:
             if flip:
                 self._log(conn, actor, f"maintenance.{flip}", "maintenance", record_id, reason=reason)
             return conn.execute(_MAINTENANCE_SELECT + " WHERE id = %s", (record_id,)).fetchone()
+
+    def list_incidents(self, include_closed: bool = False) -> list[dict]:
+        with self._connect() as conn:
+            return conn.execute(_INCIDENT_SELECT + " WHERE %(all)s OR closed_at IS NULL ORDER BY id DESC",
+                                {"all": include_closed}).fetchall()
+
+    def create_incident(self, fields: dict, actor: str) -> dict:
+        with self._connect() as conn:
+            incident_id = conn.execute(
+                "INSERT INTO incidents (event_type, custom_type, municipality, description, estimated_zone,"
+                " origin, created_by) VALUES (%(event_type)s, %(custom_type)s, %(municipality)s, %(description)s, "
+                + _POINT + ", 'manual', %(actor)s) RETURNING id", {**fields, "actor": actor},
+            ).fetchone()["id"]
+            self._log(conn, actor, "incident.created", "incident", incident_id)
+            return conn.execute(_INCIDENT_SELECT + " WHERE id = %s", (incident_id,)).fetchone()
+
+    def verify_incident(self, incident_id: int, status: str, source: str | None, actor: str,
+                        reason: str | None) -> dict | None:
+        with self._connect() as conn:
+            incident = conn.execute(_INCIDENT_SELECT + " WHERE id = %s FOR UPDATE", (incident_id,)).fetchone()
+            if incident is None:
+                return None
+            _check_verification(incident, status)
+            fields = _verification_fields(status, source, actor, datetime.now(timezone.utc))
+            conn.execute("UPDATE incidents SET verification_status = %(verification_status)s,"
+                         " verification_source = %(verification_source)s, verified_by = %(verified_by)s,"
+                         " verified_at = %(verified_at)s WHERE id = %(id)s", {**fields, "id": incident_id})
+            self._log(conn, actor, "incident.verified", "incident", incident_id, reason,
+                      {"from": incident["verification_status"], "to": status, "source": source})
+            return conn.execute(_INCIDENT_SELECT + " WHERE id = %s", (incident_id,)).fetchone()
+
+    def close_incident(self, incident_id: int, actor: str, reason: str) -> dict | None:
+        with self._connect() as conn:
+            incident = conn.execute(_INCIDENT_SELECT + " WHERE id = %s FOR UPDATE", (incident_id,)).fetchone()
+            if incident is None:
+                return None
+            if incident["closed_at"] is not None:
+                raise Conflict("incident_closed")
+            conn.execute("UPDATE incidents SET closed_at = now(), closed_by = %s, closure_reason = %s WHERE id = %s",
+                         (actor, reason, incident_id))
+            self._log(conn, actor, "incident.closed", "incident", incident_id, reason)
+            return conn.execute(_INCIDENT_SELECT + " WHERE id = %s", (incident_id,)).fetchone()
+
+    def reopen_incident(self, incident_id: int, actor: str, reason: str) -> dict | None:
+        with self._connect() as conn:
+            incident = conn.execute(_INCIDENT_SELECT + " WHERE id = %s FOR UPDATE", (incident_id,)).fetchone()
+            if incident is None:
+                return None
+            if incident["closed_at"] is None:
+                raise Conflict("incident_open")
+            conn.execute("UPDATE incidents SET closed_at = NULL, closed_by = NULL, closure_reason = NULL"
+                         " WHERE id = %s", (incident_id,))
+            self._log(conn, actor, "incident.reopened", "incident", incident_id, reason)
+            return conn.execute(_INCIDENT_SELECT + " WHERE id = %s", (incident_id,)).fetchone()
 
     def list_equipment(self) -> list[dict]:
         with self._connect() as conn:
