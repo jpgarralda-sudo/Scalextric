@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react'
 import type { User } from '../types/inventory'
 import { errorMessage, OFFLINE, setUnauthorizedHandler } from './api'
+import { loadIncidents, resetIncidents } from './incidents'
 import { loadReference } from './reference'
 import { loadVehicles, resetVehicles } from './vehicles'
 
@@ -17,6 +18,7 @@ function set(next: Session) {
 
 function end() {
   resetVehicles()
+  resetIncidents()
   set({ user: null, checked: true })
 }
 
@@ -24,6 +26,7 @@ function start(user: User) {
   set({ user, checked: true })
   loadVehicles()
   loadReference()
+  loadIncidents()
 }
 
 async function checkSession() {
